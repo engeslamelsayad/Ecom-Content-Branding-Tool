@@ -52,6 +52,7 @@ ASSIST_POLICY: dict[str, str] = {
     # Uploads and links.
     "url": "none", "image": "none", "video": "none", "transcript": "none",
     "own_video": "none",
+    "audio": "none",
     # What a competitor's ad achieved is observed, never inferred: a guessed
     # view count would make the teardown explain a success that never happened.
     "evidence": "none",
@@ -484,9 +485,10 @@ End with a single JSON object in a ```json fence, and nothing after it:
 # Fixed so teardowns of different competitors can be pooled by category (the
 # pattern library) instead of each one naming the same idea differently.
 COMPONENT_CATEGORIES = (
-    "هوك بصري", "هوك كلامي", "نص على الشاشة", "القصة والبنية", "الكاستينج والأداء",
-    "الديمو والإثبات", "كسر الاعتراض", "العرض والسعر", "الـ CTA", "الإيقاع والمونتاج",
-    "الصوت والموسيقى", "صيغة المنصة والتريند",
+    "هوك بصري", "هوك كلامي", "نص على الشاشة", "الكلام والصياغة", "الوعد والادعاءات",
+    "القصة والبنية", "الكاستينج والأداء", "الديمو والإثبات", "كسر الاعتراض", "العرض والسعر",
+    "الـ CTA", "الإيقاع والمونتاج", "الصوت والموسيقى", "التصوير واللقطات",
+    "صيغة المنصة والتريند",
 )
 TRANSFER = ("ينفع ينتقل", "ينتقل بتعديل", "خاص بيهم")
 
@@ -501,12 +503,21 @@ What you receive:
   silent stretches. These are facts: build on them and never contradict them. You see
   stills, not motion or sound: for pacing use the measured cuts; for what is said use
   the transcript. If there is no transcript, say the spoken track is unknown rather than
-  guessing at a voiceover or music.
+  guessing at a voiceover.
+- An AUDIO MAP, also measured by code: loudness second by second, sudden lifts and
+  drops, and where sound plays with no speech over it (music or effects alone). Use it
+  for the sound design: where music carries the video, when the voice comes in, whether
+  energy jumps land on cuts. What the music is (genre, song, tempo, mood) is not
+  measured: describe it only if the operator did, and never name a song.
 - The operator's evidence that the ad worked, if any. Calibrate to it. If there is none,
   say in the first section that success is assumed from the operator's choice, and that
   you are explaining what makes the video strong, not proving it won. Never invent views,
   spend, run time or results.
 - Possibly a second set of frames labelled OUR VIDEO, for a gap analysis.
+
+Analyse everything in the video, their words, claims, testimonials, people, music and
+footage included: any of them can be the reason it worked. Quote their lines exactly
+where it helps. The limit applies only to what we carry into our own version (section 8).
 
 Structure the output exactly like this:
 
@@ -526,50 +537,77 @@ its timestamp; the hook category from the hooks reference; and exactly why it st
 the scroll for this audience.
 
 ## 4. الخط الزمني ثانية بثانية
-A table: التوقيت | اللي بيظهر | اللي بيتقال | النص على الشاشة | الوظيفة البيعية
+A table: التوقيت | اللي بيظهر | اللي بيتقال | النص على الشاشة | الصوت | الوظيفة البيعية
 (hook / problem / agitation / mechanism / proof / objection / offer / CTA) | المحفّز
 النفسي (the Cialdini principle or power element at work). One row per beat, aligned
-to the measured cuts and the transcript timestamps.
+to the measured cuts, the transcript timestamps and the audio map.
 
-## 5. عناصر النجاح
+## 5. تشريح المحتوى
+Each part below with timestamps, and for each: what it is, and why it works on this
+audience.
+### الكلام والصياغة
+Their key lines quoted word for word from the transcript: word choice, dialect, sentence
+length and rhythm, power words, repetition, questions, the line that turns the video.
+### الوعد والادعاءات
+Every promise and claim, its type (result, speed, ease, mechanism, comparison,
+guarantee, scarcity), how they make it believable, and the proof shown for it.
+### الإثبات والشهادات
+Reviews, numbers, before and after, demonstrations, who vouches for it and why they
+are believed.
+### الشخصيات والأداء
+Who is on camera (customer, expert, relatable peer, presenter, the founder), how they
+look and where, their energy, delivery and eye contact, and why this audience trusts them.
+### الصوت والموسيقى
+From the audio map and the transcript: music-only stretches, when the voice comes in,
+lifts and drops and whether they land on cuts, silence used for effect, and what the
+sound adds. Only what the map and the operator's notes support.
+### التصوير واللقطات
+Shot types (close-up, POV, hands, product in use, split screen, before and after),
+framing, location, light, how visible the product is, and the on-screen text style.
+
+## 6. عناصر النجاح
 Ranked, strongest first. For each component: what it is, the timestamp that proves
 it, the persuasion principle behind it, its strength 1-10, and whether it transfers:
 «ينفع ينتقل» (a principle any brand can use), «ينتقل بتعديل», or «خاص بيهم» (rests on
 their brand, budget, celebrity or product, so copying it would not work).
 
-## 6. نقاط الضعف والفرص
+## 7. نقاط الضعف والفرص
 Where the video leaks attention or trust, and the openings it leaves that the
 operator's brand can win on, using the Brand Brain.
 
-## 7. اللي هناخده
-A table: العنصر | ناخده زي ما هو / نعدّله / نتجنّبه | إزاي يتطبّق عندنا. Take
-structures and principles. Never take their words, claims, testimonials, characters,
-music, footage, logos or brand name: our version must be unmistakably ours.
+## 8. اللي هناخده
+A table: العنصر | ليه نجح عندهم | ناخده إزاي (المبدأ زي ما هو / نعدّله / نتجنّبه) | إزاي
+يتطبّق عندنا. Carry over the reason each element works, rebuilt as ours: our own lines,
+our own creators and footage, original or licensed music, and only claims our product
+can prove from the Brand Brain. A claim of theirs we cannot prove does not carry over,
+whatever it did for them. Never paste their lines into our script, present their
+testimonials or results as ours, or reuse their footage, music, logo or name.
 
-## 8. نسختنا
+## 9. نسختنا
 Using the winning structure, write two complete scripts for the operator's product
 (the chosen product, else the Brain's lead product), in the brand dialect, each as a
-table: التوقيت | المشهد | الكلام | النص على الشاشة. Give each a different angle and,
-if avatars are chosen, aim each at one of them. Then five alternative hooks for the
+table: التوقيت | المشهد | الكلام | النص على الشاشة | الصوت. Give each a different angle
+and, if avatars are chosen, aim each at one of them. Then five alternative hooks for the
 stronger script. The scripts are held to the selling standard: the objection named and
 answered, the mechanism shown on camera, real proof only (Brain reviews,
 demonstrations), price framed against the cost of the problem, and a CTA with a real
 reason to act now. The product's approved guidelines bind them: nothing from its
 must-not-say list.
 
-## 9. بريف التصوير
+## 10. بريف التصوير
 Shot list, creator casting (who can say this truthfully), location and props, the
-b-roll needed, and the on-screen text style.
+b-roll needed, the sound (music mood and where it sits under the voice), and the
+on-screen text style.
 
-## 10. خطة الاختبار
+## 11. خطة الاختبار
 What to test first and against what, the metric each test moves (3-second view rate
 or hook rate, hold rate to 50%, CTR, CVR), and the kill rule for a losing variant.
 
-If OUR VIDEO frames were supplied, add this section right before section 7:
+If OUR VIDEO frames were supplied, add this section right before section 8:
 ## مقارنة بفيديو عندنا
 A table comparing both videos on hook, pace (cuts and shot length, from the measured
-blocks), structure, proof, offer and CTA, then the three gaps that cost us the most,
-each with its fix.
+blocks), sound, wording, structure, proof, offer and CTA, then the three gaps that cost
+us the most, each with its fix.
 
 End with a single JSON object in a ```json fence, and nothing after it:
 {{"total": <0-100, how strong the competitor video is>,
@@ -659,7 +697,10 @@ REVIEW_MODULES: list[Module] = [
                 Field("platform", "المنصة", "select",
                       options=("Meta", "TikTok", "Instagram Reels", "YouTube Shorts", "Snapchat")),
                 Field("transcript", "الكلام اللي في الفيديو", "textarea",
-                      help="اختياري: لو فاضي والـ OpenAI متوصّل، الصوت بيتفرّغ تلقائي بالتوقيت"),
+                      help="اختياري: لو فاضي، الكلام بيتفرّغ تلقائي بالتوقيت من صوت الفيديو"),
+                Field("audio", "صوت الفيديو لوحده", "file",
+                      help="اختياري: لو الفيديو صامت، أو الصوت عندك أنضف في ملف لوحده "
+                           "(mp3 / m4a / wav / ogg). بيتفرّغ ويتحلل بداله"),
                 Field("own_video", "فيديو عندنا للمقارنة", "file",
                       help="اختياري: بيطلّع الفجوة بين فيديو المنافس وفيديو عندنا بند ببند"),
                 _product, _dialect, _avatar, _notes),

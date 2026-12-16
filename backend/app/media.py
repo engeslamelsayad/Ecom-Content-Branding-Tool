@@ -218,21 +218,106 @@ def probe_video(video: Path) -> VideoProfile:
         if MIN_SHOT_S <= at <= duration - MIN_SHOT_S and (not cuts or at - cuts[-1] >= MIN_SHOT_S):
             cuts.append(at)
 
-    silences: list[tuple[float, float]] = []
-    if has_audio:
-        quiet = _run(["ffmpeg", "-nostdin", "-hide_banner", "-i", str(video), "-vn", "-af",
-                      f"silencedetect=noise={SILENCE_DB}dB:d={SILENCE_MIN_S}", "-f", "null", "-"])
-        start = None
-        for kind, value in re.findall(r"silence_(start|end): (-?[0-9.]+)", quiet.stderr or ""):
-            if kind == "start":
-                start = max(0.0, float(value))
-            elif start is not None:
-                silences.append((round(start, 2), round(min(float(value), duration), 2)))
-                start = None
-        if start is not None and duration - start >= SILENCE_MIN_S:
-            silences.append((round(start, 2), round(duration, 2)))
+    silences = _silences(video, duration) if has_audio else []
     return VideoProfile(duration=round(duration, 2), width=width, height=height, fps=fps,
                         has_audio=has_audio, cuts=cuts, silences=silences)
+
+
+def _silences(path: Path, duration: float) -> list[tuple[float, float]]:
+    quiet = _run(["ffmpeg", "-nostdin", "-hide_banner", "-i", str(path), "-vn", "-af",
+                  f"silencedetect=noise={SILENCE_DB}dB:d={SILENCE_MIN_S}", "-f", "null", "-"])
+    silences: list[tuple[float, float]] = []
+    start = None
+    for kind, value in re.findall(r"silence_(start|end): (-?[0-9.]+)", quiet.stderr or ""):
+        if kind == "start":
+            start = max(0.0, float(value))
+        elif start is not None:
+            silences.append((round(start, 2), round(min(float(value), duration), 2)))
+            start = None
+    if start is not None and duration - start >= SILENCE_MIN_S:
+        silences.append((round(start, 2), round(duration, 2)))
+    return silences
+
+
+@dataclass
+class AudioProfile:
+    duration: float
+    silences: list[tuple[float, float]]
+    loudness: list[float]          # LUFS per second, floored at QUIET_LUFS
+
+
+QUIET_LUFS = -70.0
+JUMP_LU = 6.0                      # a change the ear notices as a lift or a drop
+SOUND_ONLY_MIN_S = 1.0             # shorter gaps are breaths between phrases
+
+
+def probe_audio(path: Path) -> AudioProfile:
+    """Duration, silences and loudness of a sound track (an audio file, or a video's)."""
+    info = _run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type:format=duration",
+                 "-of", "json", str(path)], 60)
+    try:
+        meta = json.loads(info.stdout or "{}")
+    except json.JSONDecodeError:
+        meta = {}
+    if not any(st.get("codec_type") == "audio" for st in meta.get("streams") or []):
+        raise ValueError("الملف مفيهوش صوت.")
+    try:
+        duration = float((meta.get("format") or {}).get("duration") or 0)
+    except ValueError:
+        duration = 0.0
+    return AudioProfile(duration=round(duration, 2), silences=_silences(path, duration),
+                        loudness=loudness_by_second(path, duration))
+
+
+def loudness_by_second(path: Path, duration: float) -> list[float]:
+    """Momentary loudness (EBU R128, 400ms window) averaged over each second."""
+    result = _run(["ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-i", str(path), "-vn",
+                   "-af", "ebur128", "-f", "null", "-"])
+    buckets: dict[int, list[float]] = {}
+    for at, value in re.findall(r"t:\s*([0-9.]+)\s+TARGET:\S+ LUFS\s+M:\s*(-?[0-9.]+)",
+                                result.stderr or ""):
+        second = int(float(at) - 1e-6)
+        if second < max(duration, 0.0):
+            buckets.setdefault(second, []).append(max(float(value), QUIET_LUFS))
+    return [round(sum(v) / len(v), 1) for _, v in sorted(buckets.items())]
+
+
+def _minus(span: tuple[float, float], holes: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    pieces = [span]
+    for a, b in holes:
+        pieces = [p for start, end in pieces
+                  for p in ((start, min(end, a)), (max(start, b), end)) if p[1] - p[0] > 0]
+    return pieces
+
+
+def describe_audio(audio: AudioProfile, speech: list[tuple[float, float]] | None, title: str) -> str:
+    """What code can say about a sound track: loudness over time and where sound
+    plays without speech. What the music IS is not measured, and the block says so."""
+    lines = [f"### Audio map — {title} (MEASURED BY CODE; nobody listened to it)"]
+    if audio.loudness:
+        step = 1 if len(audio.loudness) <= 90 else 2
+        curve = [(i, max(audio.loudness[i:i + step])) for i in range(0, len(audio.loudness), step)]
+        lines.append("- Loudness by second (LUFS; closer to 0 is louder, -70 is silence): "
+                     + ", ".join(f"{i}s {v:g}" for i, v in curve))
+        jumps = [(i, audio.loudness[i] - audio.loudness[i - 1]) for i in range(1, len(audio.loudness))
+                 if abs(audio.loudness[i] - audio.loudness[i - 1]) >= JUMP_LU]
+        if jumps:
+            lines.append("- Sudden changes: " + ", ".join(
+                f"{'+' if d > 0 else ''}{d:.0f} LU at {i}s" for i, d in jumps[:12]))
+    if speech is not None:
+        spoken = sorted(speech)
+        sound = [p for s in _minus((0.0, audio.duration), audio.silences) for p in _minus(s, spoken)
+                 if p[1] - p[0] >= SOUND_ONLY_MIN_S]
+        if spoken:
+            covered = sum(b - a for a, b in spoken) / audio.duration * 100 if audio.duration else 0
+            lines.append(f"- Speech starts at {spoken[0][0]:.1f}s and covers {covered:.0f}% of the track.")
+        else:
+            lines.append("- No speech found anywhere in the track.")
+        lines.append("- Sound with no speech over it (music or effects alone): "
+                     + (", ".join(f"{a:.1f}-{b:.1f}s" for a, b in sound) if sound else "none"))
+    lines.append("- What the music is (genre, song, tempo, mood) is NOT measured: describe it only "
+                 "if the operator did. Music under speech cannot be told apart from the voice here.")
+    return "\n".join(lines) + "\n"
 
 
 def teardown_timestamps(profile: VideoProfile, max_frames: int) -> list[float]:

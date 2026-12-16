@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from . import llm, media, prompting
+from . import llm, media, prompting, transcribe
 from .db import SessionLocal
 from .models import Brand, Product, Run, RunRevision, RunWorkflow, UsageEvent
 from .config import settings
@@ -127,14 +127,15 @@ COMPARISON_FRAMES = 10   # our own video, when supplied for the gap analysis
 
 async def _prepare_teardown(inputs: dict, brand_id: str, stream: RunStream, run_id: str,
                             user_id: str | None) -> tuple[list[media.PreparedImage], str]:
-    """Measure each video, sample it by shot, and get what is said in it."""
+    """Measure each video, sample it by shot, and map its sound and what is said."""
     if not inputs.get("_video_path"):
         raise ValueError("لازم ترفع فيديو المنافس.")
     images: list[media.PreparedImage] = []
     blocks: list[str] = []
-    for source, key, limit, supplied, name in (
-        ("COMPETITOR", "_video_path", TEARDOWN_FRAMES, inputs.get("transcript"), "فيديو المنافس"),
-        ("OUR VIDEO", "_own_video_path", COMPARISON_FRAMES, None, "فيديو عندنا"),
+    for source, key, limit, supplied, voice, name in (
+        ("COMPETITOR", "_video_path", TEARDOWN_FRAMES, inputs.get("transcript"),
+         inputs.get("_audio_path"), "فيديو المنافس"),
+        ("OUR VIDEO", "_own_video_path", COMPARISON_FRAMES, None, None, "فيديو عندنا"),
     ):
         if not inputs.get(key):
             continue
@@ -146,60 +147,112 @@ async def _prepare_teardown(inputs: dict, brand_id: str, stream: RunStream, run_
         images += media.frames_to_images(frames, source)
         block = media.describe_profile(profile, f"{source} VIDEO" if source == "COMPETITOR" else source)
         block += "- Frames supplied at: " + ", ".join(f"{ts:.1f}s" for ts, _ in frames) + "\n"
-        block += await _spoken_track(video, profile, supplied, name, brand_id, stream, run_id, user_id)
+        block += await _sound(video, profile, voice, supplied, source, name,
+                              brand_id, stream, run_id, user_id)
         blocks.append(block)
     return images, "\n".join(blocks)
 
 
-async def _spoken_track(video: media.Path, profile: media.VideoProfile, supplied: str | None,
-                        name: str, brand_id: str, stream: RunStream, run_id: str,
-                        user_id: str | None) -> str:
-    """What is said, with timestamps where possible. Never blocks the teardown."""
+async def _sound(video: media.Path, profile: media.VideoProfile, voice: str | None,
+                 supplied: str | None, source: str, name: str, brand_id: str,
+                 stream: RunStream, run_id: str, user_id: str | None) -> str:
+    """The sound map and what is said. Never blocks the teardown."""
+    track, note, audio = video, "", None
+    if voice:
+        try:
+            audio = await asyncio.to_thread(media.probe_audio, media.Path(voice))
+            track = media.Path(voice)
+            note = ("\nSound source: a separate audio file the operator uploaded for this video. "
+                    "Its timestamps match the video's only if it is the full soundtrack.\n")
+        except Exception as exc:
+            log.warning("uploaded audio %s unreadable: %s", voice, exc)
+            stream.publish({"type": "status", "text": "ملف الصوت اللي رفعته مش مقروء، فهستخدم صوت "
+                                                      "الفيديو نفسه."})
+    if audio is None:
+        if not profile.has_audio:
+            return "\n### What is said\nThe file has no audio track.\n"
+        try:
+            audio = await asyncio.to_thread(media.probe_audio, video)
+        except Exception as exc:  # the map is an enrichment, never a reason to stop
+            log.warning("audio map of %s failed: %s", video.name, exc)
+    duration = audio.duration if audio else profile.duration
+    spoken, speech = await _speech(track, duration, supplied, name, brand_id, stream, run_id, user_id)
+    return note + spoken + ("\n" + media.describe_audio(audio, speech, source) if audio else "")
+
+
+async def _speech(track: media.Path, duration: float, supplied: str | None, name: str,
+                  brand_id: str, stream: RunStream, run_id: str,
+                  user_id: str | None) -> tuple[str, list[tuple[float, float]] | None]:
+    """What is said, with timestamps where possible, and the spans that hold speech."""
     if supplied and supplied.strip():
-        return f"\n### What is said (supplied by the operator)\n{supplied.strip()}\n"
-    if not profile.has_audio:
-        return "\n### What is said\nThe file has no audio track.\n"
-    unknown = ("\n### What is said\nNOT transcribed{why}: the spoken track is UNKNOWN. Say so, and "
-               "do not guess at a voiceover, music or spoken hook.\n")
+        return f"\n### What is said (supplied by the operator)\n{supplied.strip()}\n", None
     # Saved beside the upload, so a resumed or repeated run never pays for it twice.
-    cached = video.with_name(f"{video.stem}_transcript.json")
+    cached = track.with_name(f"{track.stem}_transcript.json")
     if cached.is_file():
         transcript = json.loads(cached.read_text(encoding="utf-8"))
     else:
-        async with SessionLocal() as db:
-            key = await provider_key(db, "openai")
-        if not key:
-            stream.publish({"type": "status", "text": f"مفيش مفتاح OpenAI متوصّل، فالكلام في {name} مش "
-                                                      "هيتفرّغ. لو عايز تحليل الكلام حطه يدوي."})
-            return unknown.format(why=" (no transcription service connected)")
+        transcript = await _transcribe(track, duration, name, brand_id, stream, run_id, user_id)
+        if transcript is None:
+            return ("\n### What is said\nNOT transcribed: the spoken track is UNKNOWN. Say so, and "
+                    "do not guess at a voiceover or a spoken hook.\n", None)
+        cached.write_text(json.dumps(transcript, ensure_ascii=False), encoding="utf-8")
+    segments = [(float(seg.get("start", 0)), float(seg.get("end", 0)), str(seg.get("text", "")).strip())
+                for seg in transcript.get("segments") or [] if str(seg.get("text", "")).strip()]
+    speech = [(a, b) for a, b, _ in segments]
+    if not segments:
+        return ("\n### What is said\nTranscribed, and no speech was found: the audio is music or "
+                "sound only.\n", speech)
+    language = transcript.get("language") or "unknown"
+    confidence = transcript.get("language_probability")
+    if isinstance(confidence, (int, float)) and confidence < 0.5:
+        # An unsure detection can write Arabic speech phonetically in Latin letters.
+        language += (f" — detected with only {confidence:.0%} confidence: if the lines read like "
+                     "Arabic in Latin letters, read them as the Arabic they spell")
+    return (f"\n### What is said (auto-transcribed, language: {language}; check names and numbers, "
+            "a transcription can mishear them)\n"
+            + "\n".join(f"[{a:.1f}-{b:.1f}s] {text}" for a, b, text in segments) + "\n", speech)
+
+
+async def _transcribe(track: media.Path, duration: float, name: str, brand_id: str,
+                      stream: RunStream, run_id: str, user_id: str | None) -> dict | None:
+    """OpenAI when it is connected; otherwise, or if it fails, our own server."""
+    async with SessionLocal() as db:
+        key = await provider_key(db, "openai")
+    if key:
         stream.publish({"type": "status", "text": f"بفرّغ الكلام في {name} بالتوقيت…"})
         try:
-            audio = await asyncio.to_thread(media.extract_audio, video)
+            audio = await asyncio.to_thread(media.extract_audio, track)
             if audio is None:
                 raise ValueError("تعذّر استخراج الصوت")
             transcript, _ = await OpenAIProvider(key).transcribe_segments(audio)
-        except Exception as exc:  # optional enrichment: the teardown goes on without it
-            log.warning("transcription of %s failed: %s", video.name, exc)
-            stream.publish({"type": "status", "text": f"تفريغ الكلام في {name} فشل، والتحليل هيكمل من "
-                                                      "الصورة بس."})
-            return unknown.format(why=" (transcription failed)")
-        cached.write_text(json.dumps(transcript, ensure_ascii=False), encoding="utf-8")
-        async with SessionLocal() as db:
-            brand = await db.get(Brand, brand_id)
-            # Whisper bills by the minute; the provider returns no price, so none is invented.
-            db.add(UsageEvent(brand_id=brand_id, client_id=brand.client_id, user_id=user_id,
-                              operation="transcription", reference_id=run_id, provider="openai",
-                              model="whisper-1", cost_usd=None,
-                              units=round(profile.duration / 60, 2)))
-            await db.commit()
-    lines = [f"[{float(seg.get('start', 0)):.1f}-{float(seg.get('end', 0)):.1f}s] {str(seg.get('text', '')).strip()}"
-             for seg in transcript.get("segments") or [] if str(seg.get("text", "")).strip()]
-    if not lines:
-        return ("\n### What is said\nTranscribed, and no speech was found: the audio is music or "
-                "sound only.\n")
-    language = transcript.get("language") or "unknown"
-    return (f"\n### What is said (auto-transcribed, language: {language}; check names and numbers, "
-            "a transcription can mishear them)\n" + "\n".join(lines) + "\n")
+        except Exception as exc:
+            log.warning("OpenAI transcription of %s failed: %s", track.name, exc)
+            stream.publish({"type": "status", "text": "تفريغ OpenAI فشل، هجرّب التفريغ على السيرفر."})
+        else:
+            async with SessionLocal() as db:
+                brand = await db.get(Brand, brand_id)
+                # Whisper bills by the minute; the provider returns no price, so none is invented.
+                db.add(UsageEvent(brand_id=brand_id, client_id=brand.client_id, user_id=user_id,
+                                  operation="transcription", reference_id=run_id, provider="openai",
+                                  model="whisper-1", cost_usd=None, units=round(duration / 60, 2)))
+                await db.commit()
+            return transcript
+    if not transcribe.available():
+        stream.publish({"type": "status", "text": f"مفيش محرك تفريغ متاح، فالكلام في {name} مش هيتفرّغ. "
+                                                  "لو عايز تحليل الكلام اكتبه في خانته."})
+        return None
+    if not transcribe.is_downloaded():
+        stream.publish({"type": "status", "text": "أول مرة: بنزّل محرك التفريغ على السيرفر "
+                                                  "(حوالي 1.6GB، مرة واحدة بس)…"})
+    stream.publish({"type": "status", "text": f"بفرّغ الكلام في {name} على السيرفر "
+                                              "(بياخد تقريبًا قد مدة الفيديو)…"})
+    try:
+        return await asyncio.to_thread(transcribe.transcribe, track)
+    except Exception as exc:  # optional enrichment: the teardown goes on without it
+        log.warning("local transcription of %s failed: %s", track.name, exc)
+        stream.publish({"type": "status", "text": f"تفريغ الكلام في {name} فشل، والتحليل هيكمل من "
+                                                  "الصورة بس."})
+        return None
 
 
 # ---------------------------------------------------------------------------

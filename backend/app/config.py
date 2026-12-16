@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     session_days: int = 30
     fal_key: str = ""
     openai_api_key: str = ""
+    # Speech-to-text on our own server when no OpenAI key is connected.
+    local_transcription: bool = True
+    whisper_model: str = "large-v3-turbo"
     higgsfield_key: str = ""
     connection_encryption_key: str = ""
     max_concurrent_runs: int = 3

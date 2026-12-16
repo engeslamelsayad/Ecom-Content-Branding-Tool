@@ -3,7 +3,7 @@ import subprocess
 import pytest
 from sqlalchemy import select
 
-from app import llm, media, patterns, runner
+from app import llm, media, patterns, runner, transcribe
 from app.config import settings
 from app.db import SessionLocal
 from app.media_providers import OpenAIProvider
@@ -40,11 +40,15 @@ def test_the_teardown_sits_with_the_reviews_and_guards_its_inputs():
     fields = {f.name: f for f in module.fields}
     assert fields['video'].required and fields['video'].type == 'file'
     assert fields['own_video'].type == 'file' and not fields['own_video'].required
+    assert fields['audio'].type == 'file' and not fields['audio'].required and fields['audio'].assist == 'none'
     assert fields['evidence'].assist == 'none'      # what the ad achieved is observed, never guessed
     assert fields['competitor'].assist == 'extract'
     for category in COMPONENT_CATEGORIES:
         assert category in module.instructions
-    for rule in ('MEASURED BY CODE', 'Never invent views', 'Never take their words', '"components"'):
+    for rule in ('MEASURED BY CODE', 'AUDIO MAP', 'Never invent views', '"components"',
+                 # Everything is analysed; only the reason it works carries over.
+                 'Analyse everything in the video', 'their words, claims, testimonials, people, music',
+                 'Never paste their lines', 'only claims our product\ncan prove', 'never name a song'):
         assert rule in module.instructions, rule
 
 
@@ -106,22 +110,32 @@ def capture(monkeypatch):
     return seen
 
 
-def transcriber(monkeypatch, key='sk-test', fail=False):
+def transcriber(monkeypatch, key='sk-test', fail=False, local=None):
+    """OpenAI (or no key), and the on-server engine: off unless `local` is a transcript."""
     calls = []
+    monkeypatch.setattr(transcribe, 'available', lambda: local is not None)
+    monkeypatch.setattr(transcribe, 'is_downloaded', lambda: True)
+
+    def on_server(path):
+        calls.append(('local', path))
+        if isinstance(local, Exception):
+            raise local
+        return local
+    monkeypatch.setattr(transcribe, 'transcribe', on_server)
 
     async def provider_key(db, name):
         assert name == 'openai'
         return key
 
-    async def transcribe(self, path):
-        calls.append(path)
+    async def openai_transcribe(self, path):
+        calls.append(('openai', path))
         if fail:
             raise RuntimeError('OpenAI down')
         return {'language': 'arabic', 'segments': [
             {'start': 0.0, 'end': 1.9, 'text': ' ريحة بيتك إيه دي؟ '},
             {'start': 4.0, 'end': 5.8, 'text': 'اطلبه دلوقتي'}]}, 'req_1'
     monkeypatch.setattr(runner, 'provider_key', provider_key)
-    monkeypatch.setattr(OpenAIProvider, 'transcribe_segments', transcribe)
+    monkeypatch.setattr(OpenAIProvider, 'transcribe_segments', openai_transcribe)
     return calls
 
 
@@ -150,7 +164,11 @@ async def test_the_model_gets_measured_facts_frames_by_shot_and_the_timed_transc
     labels = request.image_labels
     assert any(label.startswith('[COMPETITOR FRAME @ 0.0s]') for label in labels)
     assert any(label.startswith('[OUR VIDEO FRAME') for label in labels)
-    assert len(calls) == 1  # our silent video has nothing to transcribe
+    assert [c[0] for c in calls] == ['openai']  # our silent video has nothing to transcribe
+    # The sound, measured: the tone stops for the silent shot and comes back.
+    assert 'Audio map — COMPETITOR (MEASURED BY CODE' in context
+    assert 'Speech starts at 0.0s' in context and 'Sound with no speech over it (music or effects alone): none' in context
+    assert 'at 2s' in context.split('Sudden changes:')[1].split('\n')[0]
 
     async with SessionLocal() as db:
         run = await db.get(Run, rid)
@@ -165,38 +183,175 @@ async def test_the_model_gets_measured_facts_frames_by_shot_and_the_timed_transc
     assert '[0.0-1.9s] ريحة بيتك إيه دي؟' in seen[1].context_text
 
 
-async def test_without_a_transcript_the_spoken_track_is_declared_unknown(env, monkeypatch, tmp_path):
+async def test_without_any_engine_the_spoken_track_is_declared_unknown(env, monkeypatch, tmp_path):
     api, brand = env['api'], env['brand']
     seen = capture(monkeypatch)
     calls = transcriber(monkeypatch, key='')
     video = await upload(api, brand, make_video(tmp_path / 'a.mp4'))
     await start(api, brand, {'video_asset_id': video})
-    assert 'NOT transcribed (no transcription service connected)' in seen[0].context_text and not calls
+    assert 'NOT transcribed: the spoken track is UNKNOWN' in seen[0].context_text and not calls
+    # The sound is still mapped; only the speech in it is unknown.
+    assert 'Loudness by second' in seen[0].context_text
+    assert 'Sound with no speech' not in seen[0].context_text
 
     supplied = await upload(api, brand, make_video(tmp_path / 'b.mp4'))
     await start(api, brand, {'video_asset_id': supplied, 'transcript': 'إنت لسه بتستخدم معطر؟'})
     assert 'supplied by the operator' in seen[1].context_text and 'إنت لسه بتستخدم معطر؟' in seen[1].context_text
 
 
+LOCAL = {'language': 'ar', 'segments': [{'start': 0.2, 'end': 1.8, 'text': 'جرّبت كل المعطرات'}],
+         'engine': 'local:large-v3-turbo'}
+
+
+async def test_with_no_key_the_server_transcribes_it_for_free(env, monkeypatch, tmp_path):
+    api, brand = env['api'], env['brand']
+    seen = capture(monkeypatch)
+    calls = transcriber(monkeypatch, key='', local=LOCAL)
+    rid = await start(api, brand, {'video_asset_id': await upload(api, brand, make_video(tmp_path / 'a.mp4'))})
+    assert [c[0] for c in calls] == ['local']
+    assert '[0.2-1.8s] جرّبت كل المعطرات' in seen[0].context_text and 'language: ar' in seen[0].context_text
+    assert 'confidence' not in seen[0].context_text
+    async with SessionLocal() as db:
+        assert (await db.get(Run, rid)).status == 'done'
+        # Nothing billed, so nothing recorded as spend.
+        assert not (await db.scalars(select(UsageEvent).where(UsageEvent.operation == 'transcription'))).all()
+
+
+async def test_an_unsure_language_guess_is_flagged_to_the_model(env, monkeypatch, tmp_path):
+    api, brand = env['api'], env['brand']
+    seen = capture(monkeypatch)
+    unsure = dict(LOCAL, language='en', language_probability=0.23,
+                  segments=[{'start': 0.0, 'end': 3.9, 'text': 'HAL TO3ANI MIN RAI7A KARIHA'}])
+    transcriber(monkeypatch, key='', local=unsure)
+    await start(api, brand, {'video_asset_id': await upload(api, brand, make_video(tmp_path / 'a.mp4'))})
+    assert 'language: en — detected with only 23% confidence' in seen[0].context_text
+
+
+async def test_when_openai_fails_the_server_takes_over(env, monkeypatch, tmp_path):
+    api, brand = env['api'], env['brand']
+    seen = capture(monkeypatch)
+    calls = transcriber(monkeypatch, fail=True, local=LOCAL)
+    await start(api, brand, {'video_asset_id': await upload(api, brand, make_video(tmp_path / 'a.mp4'))})
+    assert [c[0] for c in calls] == ['openai', 'local']
+    assert 'جرّبت كل المعطرات' in seen[0].context_text
+
+
 async def test_a_failed_transcription_never_fails_the_teardown(env, monkeypatch, tmp_path):
     api, brand = env['api'], env['brand']
     seen = capture(monkeypatch)
-    transcriber(monkeypatch, fail=True)
+    calls = transcriber(monkeypatch, fail=True, local=RuntimeError('out of memory'))
     rid = await start(api, brand, {'video_asset_id': await upload(api, brand, make_video(tmp_path / 'a.mp4'))})
-    assert 'NOT transcribed (transcription failed)' in seen[0].context_text
+    assert [c[0] for c in calls] == ['openai', 'local']
+    assert 'NOT transcribed: the spoken track is UNKNOWN' in seen[0].context_text
     async with SessionLocal() as db:
         assert (await db.get(Run, rid)).status == 'done'
         assert not (await db.scalars(select(UsageEvent).where(UsageEvent.operation == 'transcription'))).all()
 
 
-async def test_the_competitor_video_is_required_and_the_second_video_is_this_tools_alone(env, tmp_path):
+def make_voice(path):
+    subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
+                    'sine=f=300:d=3', str(path)], check=True)
+    return path
+
+
+async def upload_audio(api, brand, name, raw, media_type='audio/mpeg'):
+    response = await api.post(f'/api/brands/{brand}/assets', data={'kind': 'audio'},
+                              files={'file': (name, raw, media_type)})
+    assert response.status_code == 201, response.text
+    return response.json()['id']
+
+
+async def test_an_uploaded_voice_is_what_gets_transcribed(env, monkeypatch, tmp_path):
+    api, brand = env['api'], env['brand']
+    seen = capture(monkeypatch)
+    calls = transcriber(monkeypatch, key='', local=LOCAL)
+    silent = await upload(api, brand, make_video(tmp_path / 'muted.mp4', audio=False))
+    voice = await upload_audio(api, brand, 'voice.mp3', make_voice(tmp_path / 'voice.mp3').read_bytes())
+    await start(api, brand, {'video_asset_id': silent, 'audio_asset_id': voice})
+    context = seen[0].context_text
+    (_, transcribed), = calls
+    assert transcribed.suffix == '.mp3' and transcribed.parent.name == brand  # the uploaded file, not the video
+    assert 'separate audio file the operator uploaded' in context and 'جرّبت كل المعطرات' in context
+    assert 'Audio map — COMPETITOR' in context and 'The file has no audio track' not in context
+
+    # A broken voice file falls back to the video's own sound instead of failing.
+    broken = await upload_audio(api, brand, 'broken.mp3', b'not audio at all')
+    await start(api, brand, {'video_asset_id': await upload(api, brand, make_video(tmp_path / 'b.mp4')),
+                             'audio_asset_id': broken})
+    assert calls[-1][1].suffix == '.mp4' and 'separate audio file' not in seen[1].context_text
+
+
+async def test_the_competitor_video_is_required_and_the_extra_files_are_this_tools_alone(env, tmp_path):
     api, brand = env['api'], env['brand']
     response = await api.post('/api/runs', json={'brand_id': brand, 'module_key': 'competitor_video', 'inputs': {}})
     assert response.status_code == 422
     video = await upload(api, brand, make_video(tmp_path / 'a.mp4', audio=False))
-    response = await api.post('/api/runs', json={'brand_id': brand, 'module_key': 'review_video', 'inputs': {
-        'video_asset_id': video, 'own_video_asset_id': video}})
+    voice = await upload_audio(api, brand, 'v.mp3', make_voice(tmp_path / 'v.mp3').read_bytes())
+    for extra, asset in (('own_video_asset_id', video), ('audio_asset_id', voice)):
+        response = await api.post('/api/runs', json={'brand_id': brand, 'module_key': 'review_video', 'inputs': {
+            'video_asset_id': video, extra: asset}})
+        assert response.status_code == 422, extra
+    # A video id where the voice belongs is refused: the kinds must match.
+    response = await api.post('/api/runs', json={'brand_id': brand, 'module_key': 'competitor_video', 'inputs': {
+        'video_asset_id': video, 'audio_asset_id': video}})
     assert response.status_code == 422
+
+
+# --- The on-server engine and the sound map --------------------------------
+def test_whisper_inventions_are_dropped():
+    assert transcribe.keep('جرّبت كل المعطرات', 0.1, -0.3, 1.2)
+    assert not transcribe.keep(' ترجمة نانسي قنقر ', 0.1, -0.3, 1.2)   # its classic subtitle credit
+    assert not transcribe.keep('Subtitles by the Amara.org community', 0.1, -0.3, 1.2)
+    assert not transcribe.keep('شكرا', 0.9, -1.5, 1.0)                  # "no speech" by Whisper's own rule
+    assert transcribe.keep('شكرا', 0.9, -0.5, 1.0)                      # confident text stays
+    assert not transcribe.keep('اطلب اطلب اطلب اطلب', 0.1, -0.3, 3.1)    # a loop
+    assert not transcribe.keep('   ', 0.0, 0.0, 1.0)
+
+
+def test_the_engine_decodes_with_ffmpeg_filters_and_frees_the_model(monkeypatch, tmp_path):
+    import faster_whisper
+    import weakref
+    from types import SimpleNamespace as S
+    made, alive = [], []
+
+    class FakeModel:
+        def __init__(self, name, **kw):
+            made.append((name, kw))
+            alive.append(weakref.ref(self))
+
+        def transcribe(self, audio, **kw):
+            assert audio.dtype.name == 'float32' and 2.9 * 16000 < len(audio) < 3.1 * 16000
+            assert kw['vad_filter'] and 'language' not in kw          # detected, never forced
+            segs = [S(start=0.0, end=1.0, text=' اطلبه ', no_speech_prob=0.1, avg_logprob=-0.2, compression_ratio=1.1),
+                    S(start=1.0, end=3.0, text='ترجمة نانسي قنقر', no_speech_prob=0.1, avg_logprob=-0.2,
+                      compression_ratio=1.1)]
+            return iter(segs), S(language='ar', language_probability=0.97)
+    monkeypatch.setattr(faster_whisper, 'WhisperModel', FakeModel)
+    monkeypatch.setattr(settings, 'storage_dir', tmp_path)
+    result = transcribe.transcribe(make_voice(tmp_path / 'v.mp3'))
+    assert result == {'language': 'ar', 'language_probability': 0.97,
+                      'segments': [{'start': 0.0, 'end': 1.0, 'text': 'اطلبه'}], 'engine': 'local:large-v3-turbo'}
+    (name, kw), = made
+    assert name == 'large-v3-turbo' and kw['compute_type'] == 'int8'
+    assert kw['download_root'] == str(tmp_path / 'models' / 'whisper')    # on the persistent volume
+    assert alive[0]() is None          # ~2GB handed back, not held between files
+    assert not transcribe.is_downloaded()
+
+
+def test_the_sound_map_shows_music_only_stretches_and_lifts(tmp_path):
+    track = media.probe_audio(make_video(tmp_path / 'ad.mp4'))
+    assert track.duration == pytest.approx(6.0, abs=0.1) and track.silences == [(2.0, 4.0)]
+    # The meter's 400ms window carries the tone a little into second 2; second 3 is silence.
+    assert len(track.loudness) == 6 and track.loudness[3] == media.QUIET_LUFS < track.loudness[2] < -50
+    block = media.describe_audio(track, [(4.2, 5.2)], 'COMPETITOR')
+    assert 'Speech starts at 4.2s' in block
+    # The tone plays alone before the silence; after the speech, too little is left to count.
+    assert 'music or effects alone): 0.0-2.0s\n' in block
+    assert '-' in block.split('Sudden changes:')[1].split(' LU at 2s')[0][-4:]   # the drop into silence
+    assert 'never' not in block and 'is NOT measured' in block
+    assert 'Sound with no speech' not in media.describe_audio(track, None, 'X')   # speech timing unknown
+    with pytest.raises(ValueError):
+        media.probe_audio(make_video(tmp_path / 'mute.mp4', audio=False))
 
 
 # --- The pattern library ---------------------------------------------------

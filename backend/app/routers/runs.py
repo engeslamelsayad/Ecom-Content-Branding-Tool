@@ -163,7 +163,7 @@ async def create_run(payload: RunIn, db: DbDep, user: UserDep):
         raise HTTPException(422, 'المدخلات الداخلية غير مسموحة.')
     allowed_fields = {f.name for f in module.fields} | {'image_asset_id', 'video_asset_id', 'references'}
     if module.key == 'competitor_video':
-        allowed_fields.add('own_video_asset_id')
+        allowed_fields |= {'own_video_asset_id', 'audio_asset_id'}
     if set(inputs) - allowed_fields:
         raise HTTPException(422, 'يوجد حقل غير معروف.')
     if payload.model and payload.model not in PRICING:
@@ -177,6 +177,7 @@ async def create_run(payload: RunIn, db: DbDep, user: UserDep):
         ("image_asset_id", "_image_path", "image"),
         ("video_asset_id", "_video_path", "video"),
         ("own_video_asset_id", "_own_video_path", "video"),
+        ("audio_asset_id", "_audio_path", "audio"),
     ):
         if asset_id := inputs.pop(field_name, None):
             inputs[key] = await _resolve_asset(db, brand.id, asset_id, expected)

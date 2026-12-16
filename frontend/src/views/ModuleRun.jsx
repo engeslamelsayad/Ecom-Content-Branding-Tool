@@ -142,7 +142,8 @@ export default function ModuleRun({ module, brand, onBack, onBrainChanged, onStu
       // Files are uploaded first; the run then references them by id, never by path.
       for (const [field, key, kind] of [['image', 'image_asset_id', 'image'],
                                         ['video', 'video_asset_id', 'video'],
-                                        ['own_video', 'own_video_asset_id', 'video']]) {
+                                        ['own_video', 'own_video_asset_id', 'video'],
+                                        ['audio', 'audio_asset_id', 'audio']]) {
         if (payload[field] instanceof File) {
           setLive((s) => ({ ...s, status: 'برفع الملف…' }))
           const asset = await api.uploadAsset(brand.id, payload[field], kind)

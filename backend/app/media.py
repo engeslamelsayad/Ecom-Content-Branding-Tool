@@ -15,6 +15,7 @@ import base64
 import ipaddress
 import json
 import logging
+import re
 import shutil
 import socket
 import subprocess
@@ -106,17 +107,18 @@ def sample_timestamps(duration: float, max_frames: int) -> list[float]:
     return hook + [t for t in tail if t < duration]
 
 
-def extract_frames(video: Path, max_frames: int | None = None) -> list[tuple[float, Path]]:
+def extract_frames(video: Path, max_frames: int | None = None,
+                   timestamps: list[float] | None = None) -> list[tuple[float, Path]]:
     if not shutil.which("ffmpeg"):
         raise RuntimeError("ffmpeg is not installed — video review is unavailable.")
 
-    limit = max_frames or settings.video_max_frames
-    duration = _ffprobe_duration(video)
+    if timestamps is None:
+        timestamps = sample_timestamps(_ffprobe_duration(video), max_frames or settings.video_max_frames)
     frames: list[tuple[float, Path]] = []
     out_dir = video.parent / f"{video.stem}_frames"
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    for timestamp in sample_timestamps(duration, limit):
+    for timestamp in timestamps:
         target = out_dir / f"t{timestamp:07.2f}.jpg".replace(".", "_", 1)
         result = subprocess.run(
             ["ffmpeg", "-nostdin", "-y", "-ss", str(timestamp), "-i", str(video),
@@ -133,9 +135,176 @@ def extract_frames(video: Path, max_frames: int | None = None) -> list[tuple[flo
     return frames
 
 
-def frames_to_images(frames: list[tuple[float, Path]]) -> list[PreparedImage]:
+# ---------------------------------------------------------------------------
+# Measuring a video: what still frames cannot show
+# ---------------------------------------------------------------------------
+# A model looking at stills cannot see how fast a video is cut or whether
+# anything is being said. ffmpeg can, exactly, so pacing is measured here and
+# handed to the model as fact rather than left for it to guess.
+SCENE_THRESHOLD = 0.3     # ffmpeg scene score above which a frame starts a new shot
+MIN_SHOT_S = 0.25         # cuts closer than this are flashes inside one shot
+SILENCE_DB = -35
+SILENCE_MIN_S = 0.6
+FILL_GAP_S = 1.5          # spacing of filler frames inside long takes
+
+
+@dataclass
+class VideoProfile:
+    duration: float
+    width: int = 0
+    height: int = 0
+    fps: float = 0.0
+    has_audio: bool = False
+    cuts: list[float] | None = None              # seconds where a new shot starts
+    silences: list[tuple[float, float]] | None = None
+
+    @property
+    def shots(self) -> list[tuple[float, float]]:
+        bounds = [0.0, *(self.cuts or []), self.duration]
+        return [(a, b) for a, b in zip(bounds, bounds[1:]) if b > a]
+
+
+def _run(args: list[str], timeout: int = 300) -> subprocess.CompletedProcess:
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+
+
+def _aspect(width: int, height: int) -> str:
+    if not width or not height:
+        return "غير معروف"
+    ratio = width / height
+    for label, value in (("9:16", 9 / 16), ("4:5", 4 / 5), ("1:1", 1.0), ("16:9", 16 / 9)):
+        if abs(ratio - value) < 0.03:
+            return label
+    return f"{width}x{height}"
+
+
+def probe_video(video: Path) -> VideoProfile:
+    """Duration, frame size, audio, every cut and every silent stretch."""
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        raise RuntimeError("ffmpeg is not installed — video review is unavailable.")
+    info = _run(["ffprobe", "-v", "error", "-show_entries",
+                 "stream=codec_type,width,height,avg_frame_rate:stream_tags=rotate"
+                 ":stream_side_data=rotation:format=duration", "-of", "json", str(video)], 60)
+    try:
+        meta = json.loads(info.stdout or "{}")
+    except json.JSONDecodeError:
+        meta = {}
+    streams = meta.get("streams") or []
+    picture = next((st for st in streams if st.get("codec_type") == "video"), None)
+    if picture is None:
+        raise RuntimeError("الملف مفيهوش فيديو — تأكد إنك رفعت الملف الصح.")
+    try:
+        duration = float((meta.get("format") or {}).get("duration") or 0)
+    except ValueError:
+        duration = 0.0
+    width, height = int(picture.get("width") or 0), int(picture.get("height") or 0)
+    rotation = str((picture.get("tags") or {}).get("rotate") or "")
+    rotation = rotation or str(next((d.get("rotation") for d in picture.get("side_data_list") or []
+                                     if "rotation" in d), "") or "")
+    if rotation.lstrip("-") in ("90", "270"):  # phone footage stored sideways
+        width, height = height, width
+    num, _, den = str(picture.get("avg_frame_rate") or "0/1").partition("/")
+    try:
+        fps = round(float(num) / float(den or 1), 2)
+    except (ValueError, ZeroDivisionError):
+        fps = 0.0
+    has_audio = any(st.get("codec_type") == "audio" for st in streams)
+
+    scenes = _run(["ffmpeg", "-nostdin", "-hide_banner", "-i", str(video), "-an", "-vf",
+                   f"scale=320:-2,select='gt(scene,{SCENE_THRESHOLD})',showinfo", "-f", "null", "-"])
+    cuts: list[float] = []
+    for match in re.finditer(r"pts_time:([0-9.]+)", scenes.stderr or ""):
+        at = round(float(match.group(1)), 2)
+        if MIN_SHOT_S <= at <= duration - MIN_SHOT_S and (not cuts or at - cuts[-1] >= MIN_SHOT_S):
+            cuts.append(at)
+
+    silences: list[tuple[float, float]] = []
+    if has_audio:
+        quiet = _run(["ffmpeg", "-nostdin", "-hide_banner", "-i", str(video), "-vn", "-af",
+                      f"silencedetect=noise={SILENCE_DB}dB:d={SILENCE_MIN_S}", "-f", "null", "-"])
+        start = None
+        for kind, value in re.findall(r"silence_(start|end): (-?[0-9.]+)", quiet.stderr or ""):
+            if kind == "start":
+                start = max(0.0, float(value))
+            elif start is not None:
+                silences.append((round(start, 2), round(min(float(value), duration), 2)))
+                start = None
+        if start is not None and duration - start >= SILENCE_MIN_S:
+            silences.append((round(start, 2), round(duration, 2)))
+    return VideoProfile(duration=round(duration, 2), width=width, height=height, fps=fps,
+                        has_audio=has_audio, cuts=cuts, silences=silences)
+
+
+def teardown_timestamps(profile: VideoProfile, max_frames: int) -> list[float]:
+    """Dense through the hook, then one frame per shot, then the closing frame.
+
+    Evenly spaced frames miss short shots and often the end card, which is
+    where the offer and CTA usually sit; sampling by shot sees the edit.
+    """
+    d = profile.duration
+    if d <= 0:
+        return [0.0]
+    hook = [t for t in (0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0) if t < d]
+    closing = round(max(0.0, d - 0.4), 2)
+    budget = max_frames - len(hook) - 1
+    middles = [round((a + b) / 2, 2) for a, b in profile.shots if (a + b) / 2 > HOOK_WINDOW_S]
+    if budget > 0 and len(middles) > budget:
+        step = len(middles) / budget
+        middles = [middles[int(i * step)] for i in range(budget)]
+    elif budget > len(middles) and d > HOOK_WINDOW_S:
+        # Few long shots: fill the gaps evenly so a long take is still seen.
+        # Never closer than FILL_GAP_S: a short clip needs few frames, not the whole budget.
+        spare = min(budget - len(middles), int((d - HOOK_WINDOW_S) / FILL_GAP_S))
+        gap = (d - HOOK_WINDOW_S) / (spare + 1)
+        middles += [round(HOOK_WINDOW_S + gap * (i + 1), 2) for i in range(spare)]
+    chosen: list[float] = []
+    for t in sorted({*hook, *(m for m in middles if m < d), closing}):
+        if not chosen or t - chosen[-1] >= 0.25:
+            chosen.append(t)
+    return chosen[:max_frames]
+
+
+def describe_profile(profile: VideoProfile, title: str) -> str:
+    """The measured facts as a block the model is told to trust."""
+    shots = profile.shots
+    lengths = [b - a for a, b in shots]
+    early = [c for c in profile.cuts or [] if c <= HOOK_WINDOW_S]
+    lines = [
+        f"## {title} — MEASURED BY CODE (facts, not estimates)",
+        f"- Duration: {profile.duration:.1f}s · Frame: {profile.width}x{profile.height} "
+        f"({_aspect(profile.width, profile.height)}) · {profile.fps:g} fps",
+        f"- Shots: {len(shots)} ({len(profile.cuts or [])} cuts) · average shot "
+        f"{(sum(lengths) / len(lengths) if lengths else 0):.1f}s · longest {max(lengths, default=0):.1f}s"
+        f" · shortest {min(lengths, default=0):.1f}s",
+        f"- Cuts in the first 3 seconds: {len(early)} · cuts per 10 seconds: "
+        f"{(len(profile.cuts or []) / profile.duration * 10 if profile.duration else 0):.1f}",
+        "- Cut times: " + (", ".join(f"{c:.1f}s" for c in profile.cuts) if profile.cuts
+                           else "none (a single continuous take)"),
+    ]
+    if not profile.has_audio:
+        lines.append("- Audio: the file has NO audio track (silent video; text and visuals carry it).")
+    elif profile.silences:
+        quiet = sum(b - a for a, b in profile.silences)
+        lines.append(f"- Audio: present. Silent stretches ({quiet:.1f}s in total): "
+                     + ", ".join(f"{a:.1f}-{b:.1f}s" for a, b in profile.silences))
+    else:
+        lines.append("- Audio: present and continuous (no silence longer than "
+                     f"{SILENCE_MIN_S}s): voice or music runs throughout.")
+    return "\n".join(lines) + "\n"
+
+
+def extract_audio(video: Path) -> Path | None:
+    """Mono 16kHz speech-grade MP3 for transcription; None if there is no audio."""
+    target = video.parent / f"{video.stem}_speech.mp3"
+    result = _run(["ffmpeg", "-nostdin", "-y", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000",
+                   "-b:a", "64k", str(target)])
+    return target if result.returncode == 0 and target.is_file() and target.stat().st_size else None
+
+
+def frames_to_images(frames: list[tuple[float, Path]], source: str = "") -> list[PreparedImage]:
+    who = f"{source} " if source else ""
     return [
-        prepare_image(path, label=f"[FRAME @ {ts:.1f}s]")
+        prepare_image(path, label=f"[{who}FRAME @ {ts:.1f}s]")
         for ts, path in frames
     ]
 

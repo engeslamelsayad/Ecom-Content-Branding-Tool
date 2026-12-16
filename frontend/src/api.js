@@ -83,6 +83,7 @@ export const api = {
   regenSection:  (runId, key, model) => request(
                    `/api/runs/${runId}/sections/${key}${model ? `?model=${model}` : ''}`, { method: 'POST' }),
   runs:          (q = '') => request(`/api/runs${q}`),
+  competitorPatterns: (brandId) => request(`/api/brands/${brandId}/competitor-patterns`),
   run:           (id) => request(`/api/runs/${id}`),
   deleteRun:     (id) => request(`/api/runs/${id}`, { method: 'DELETE' }),
   exportUrl:     (id, fmt) => `/api/runs/${id}/export?format=${fmt}`,

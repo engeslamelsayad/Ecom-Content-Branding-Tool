@@ -90,6 +90,16 @@ class OpenAIProvider:
                                   data={'model': 'whisper-1', 'response_format': 'verbose_json',
                                         'timestamp_granularities[]': 'word', 'language': language})
 
+    async def transcribe_segments(self, path):
+        """Speech with start/end per phrase, language auto-detected (a competitor may
+        not speak the operator's dialect)."""
+        raw = Path(path).read_bytes()
+        if len(raw) > 24 * 1024 * 1024:
+            raise ValueError('الصوت أكبر من حد التفريغ.')
+        return await self.request('audio/transcriptions', files={'file': ('speech.mp3', raw, 'audio/mpeg')},
+                                  data={'model': 'whisper-1', 'response_format': 'verbose_json',
+                                        'timestamp_granularities[]': 'segment'})
+
     async def check(self):
         async with httpx.AsyncClient(timeout=20, follow_redirects=False) as client:
             r = await client.get('https://api.openai.com/v1/models/gpt-image-2.5-sunburst',

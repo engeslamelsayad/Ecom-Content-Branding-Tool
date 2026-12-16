@@ -51,10 +51,15 @@ ASSIST_POLICY: dict[str, str] = {
     "benchmarks": "none", "opposites": "none",
     # Uploads and links.
     "url": "none", "image": "none", "video": "none", "transcript": "none",
+    "own_video": "none",
+    # What a competitor's ad achieved is observed, never inferred: a guessed
+    # view count would make the teardown explain a success that never happened.
+    "evidence": "none",
     # Already in the Brand Brain.
     "product": "extract", "dialect": "extract", "markets": "extract",
     "offer": "extract", "catalog": "extract", "portfolio": "extract", "avatar": "extract",
     "competitors": "extract", "price_tier": "extract", "intended": "extract",
+    "competitor": "extract",
 }
 DEFAULT_ASSIST = "draft"
 
@@ -476,6 +481,108 @@ End with a single JSON object in a ```json fence, and nothing after it:
 {"total": <0-100>, "criteria": {"<name>": <0-10>, ...}, "top_fixes": ["...", "..."]}
 """
 
+# Fixed so teardowns of different competitors can be pooled by category (the
+# pattern library) instead of each one naming the same idea differently.
+COMPONENT_CATEGORIES = (
+    "هوك بصري", "هوك كلامي", "نص على الشاشة", "القصة والبنية", "الكاستينج والأداء",
+    "الديمو والإثبات", "كسر الاعتراض", "العرض والسعر", "الـ CTA", "الإيقاع والمونتاج",
+    "الصوت والموسيقى", "صيغة المنصة والتريند",
+)
+TRANSFER = ("ينفع ينتقل", "ينتقل بتعديل", "خاص بيهم")
+
+_TEARDOWN = f"""You are reverse-engineering a COMPETITOR's video ad so the operator can learn
+what makes it work and carry the transferable parts into their own videos. This is a
+teardown, not an audit of the operator's work.
+
+What you receive:
+- Frames from the competitor video, each labelled with its timestamp: dense across the
+  first three seconds, then one per shot, plus the closing frame.
+- A block MEASURED BY CODE: duration, aspect ratio, every cut, shot lengths, pace and
+  silent stretches. These are facts: build on them and never contradict them. You see
+  stills, not motion or sound: for pacing use the measured cuts; for what is said use
+  the transcript. If there is no transcript, say the spoken track is unknown rather than
+  guessing at a voiceover or music.
+- The operator's evidence that the ad worked, if any. Calibrate to it. If there is none,
+  say in the first section that success is assumed from the operator's choice, and that
+  you are explaining what makes the video strong, not proving it won. Never invent views,
+  spend, run time or results.
+- Possibly a second set of frames labelled OUR VIDEO, for a gap analysis.
+
+Structure the output exactly like this:
+
+## 1. الخلاصة
+Why this video works, in one paragraph, and its winning formula in one line
+(«الفورمولا: ...»), e.g. a named-pain hook on camera, then a demo, then price against
+the cost of the problem.
+
+## 2. بطاقة الفيديو
+A two-column table: الصيغة (UGC / talking head / demo / skit / montage / ...), المدة
+والمقاس, عدد القطعات ومتوسط طول اللقطة (from the measured block), نوع الهوك, الزاوية,
+مرحلة الوعي (Schwartz), الأفاتار المستهدف, العرض, الـ CTA, اللغة واللهجة.
+
+## 3. تفكيك أول 3 ثواني
+The visual hook, the spoken hook and the on-screen text hook separately, each with
+its timestamp; the hook category from the hooks reference; and exactly why it stops
+the scroll for this audience.
+
+## 4. الخط الزمني ثانية بثانية
+A table: التوقيت | اللي بيظهر | اللي بيتقال | النص على الشاشة | الوظيفة البيعية
+(hook / problem / agitation / mechanism / proof / objection / offer / CTA) | المحفّز
+النفسي (the Cialdini principle or power element at work). One row per beat, aligned
+to the measured cuts and the transcript timestamps.
+
+## 5. عناصر النجاح
+Ranked, strongest first. For each component: what it is, the timestamp that proves
+it, the persuasion principle behind it, its strength 1-10, and whether it transfers:
+«ينفع ينتقل» (a principle any brand can use), «ينتقل بتعديل», or «خاص بيهم» (rests on
+their brand, budget, celebrity or product, so copying it would not work).
+
+## 6. نقاط الضعف والفرص
+Where the video leaks attention or trust, and the openings it leaves that the
+operator's brand can win on, using the Brand Brain.
+
+## 7. اللي هناخده
+A table: العنصر | ناخده زي ما هو / نعدّله / نتجنّبه | إزاي يتطبّق عندنا. Take
+structures and principles. Never take their words, claims, testimonials, characters,
+music, footage, logos or brand name: our version must be unmistakably ours.
+
+## 8. نسختنا
+Using the winning structure, write two complete scripts for the operator's product
+(the chosen product, else the Brain's lead product), in the brand dialect, each as a
+table: التوقيت | المشهد | الكلام | النص على الشاشة. Give each a different angle and,
+if avatars are chosen, aim each at one of them. Then five alternative hooks for the
+stronger script. The scripts are held to the selling standard: the objection named and
+answered, the mechanism shown on camera, real proof only (Brain reviews,
+demonstrations), price framed against the cost of the problem, and a CTA with a real
+reason to act now. The product's approved guidelines bind them: nothing from its
+must-not-say list.
+
+## 9. بريف التصوير
+Shot list, creator casting (who can say this truthfully), location and props, the
+b-roll needed, and the on-screen text style.
+
+## 10. خطة الاختبار
+What to test first and against what, the metric each test moves (3-second view rate
+or hook rate, hold rate to 50%, CTR, CVR), and the kill rule for a losing variant.
+
+If OUR VIDEO frames were supplied, add this section right before section 7:
+## مقارنة بفيديو عندنا
+A table comparing both videos on hook, pace (cuts and shot length, from the measured
+blocks), structure, proof, offer and CTA, then the three gaps that cost us the most,
+each with its fix.
+
+End with a single JSON object in a ```json fence, and nothing after it:
+{{"total": <0-100, how strong the competitor video is>,
+ "criteria": {{"الهوك": <0-10>, "الإيقاع": <0-10>, "البنية": <0-10>, "الإثبات": <0-10>,
+              "العرض": <0-10>, "الـ CTA": <0-10>, "ملاءمة المنصة": <0-10>}},
+ "formula": "<the winning formula in one line>",
+ "components": [{{"name": "<short name>", "category": "<one category from the list below>",
+                 "timestamp": "<e.g. 0.0-1.5s>", "why": "<the principle, one line>",
+                 "strength": <1-10>, "transferable": "<{" | ".join(TRANSFER)}>"}}],
+ "top_fixes": ["<the three things to take first>"]}}
+Categories, written exactly as here: {" | ".join(COMPONENT_CATEGORIES)}
+"""
+
 REVIEW_MODULES: list[Module] = [
     Module(
         key="review_static", tab=CONTENT, title="Static Ad Review", icon="image",
@@ -534,6 +641,28 @@ REVIEW_MODULES: list[Module] = [
                 _product, _dialect, _avatar,
                 Field("platform", "المنصة", "select", options=("Meta", "TikTok", "YouTube")),
                 _notes),
+    ),
+    Module(
+        key="competitor_video", tab=CONTENT, title="Competitor Video Teardown", icon="scan-search",
+        subtitle="ارفع فيديو منافس → ليه نجح، عناصره الرابحة ثانية بثانية، وإزاي تاخدها لفيديوهاتك",
+        kind="review",
+        skill=CC, refs=("hooks.md", "creative-formats.md", "frameworks.md", "selling-elements.md",
+                        "power-elements.md"),
+        effort="xhigh",
+        instructions=_TEARDOWN,
+        fields=(Field("video", "فيديو المنافس", "file", required=True,
+                      help="نزّله من مكتبة إعلانات Meta أو TikTok Creative Center وارفعه هنا"),
+                Field("competitor", "المنافس", "select", help="من منافسين الـ Brand Brain أو اكتب اسمه"),
+                Field("evidence", "مؤشرات إنه نجح", "textarea",
+                      placeholder="شغال من 45 يوم في مكتبة إعلانات Meta · 6 نسخ منه · 1.2M مشاهدة · 3K كومنت",
+                      help="اللي شايفه بعينك بس. من غيرها التحليل بيشرح ليه الفيديو قوي، مش بيثبت إنه كسب"),
+                Field("platform", "المنصة", "select",
+                      options=("Meta", "TikTok", "Instagram Reels", "YouTube Shorts", "Snapchat")),
+                Field("transcript", "الكلام اللي في الفيديو", "textarea",
+                      help="اختياري: لو فاضي والـ OpenAI متوصّل، الصوت بيتفرّغ تلقائي بالتوقيت"),
+                Field("own_video", "فيديو عندنا للمقارنة", "file",
+                      help="اختياري: بيطلّع الفجوة بين فيديو المنافس وفيديو عندنا بند ببند"),
+                _product, _dialect, _avatar, _notes),
     ),
 ]
 

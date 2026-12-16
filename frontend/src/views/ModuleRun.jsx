@@ -5,6 +5,7 @@ import {
 import { api, streamRun } from '../api'
 import { Banner, FormField, Markdown, Spinner, asChoices, money, useAsync } from '../components/ui'
 import OutputWorkbench from '../components/OutputWorkbench'
+import PatternLibrary from '../components/PatternLibrary'
 
 const EMPTY = { text: '', thinking: '', status: '', usage: null, error: '', section: null }
 
@@ -140,7 +141,8 @@ export default function ModuleRun({ module, brand, onBack, onBrainChanged, onStu
 
       // Files are uploaded first; the run then references them by id, never by path.
       for (const [field, key, kind] of [['image', 'image_asset_id', 'image'],
-                                        ['video', 'video_asset_id', 'video']]) {
+                                        ['video', 'video_asset_id', 'video'],
+                                        ['own_video', 'own_video_asset_id', 'video']]) {
         if (payload[field] instanceof File) {
           setLive((s) => ({ ...s, status: 'برفع الملف…' }))
           const asset = await api.uploadAsset(brand.id, payload[field], kind)
@@ -347,6 +349,8 @@ export default function ModuleRun({ module, brand, onBack, onBrainChanged, onStu
           )}
         </section>
       </div>
+
+      {module.key === 'competitor_video' && <PatternLibrary brand={brand} refreshKey={finished ? runId : ''} />}
     </div>
   )
 }
@@ -366,6 +370,7 @@ function brainField(field, brand) {
   const options = {
     product: brand.products.map((p) => p.name),
     avatar: (brand.avatars || []).map((a) => a.name),
+    competitor: (brand.competitors || []).map((c) => c.name),
   }[field.name]
   if (!options) return field
   // Nothing in the Brain to choose from: fall back to free text.

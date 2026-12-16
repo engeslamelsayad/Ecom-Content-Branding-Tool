@@ -9,7 +9,7 @@ from app.modules import ALL_MODULES, MAX_CHOICES, get_module
 from app.prompting import build_task
 
 AUDIENCE = {'angle_generator', 'hooks', 'ad_script', 'ugc_script', 'voiceover', 'landing_copy',
-            'ad_copy', 'email_sms', 'review_static', 'review_landing', 'review_video'}
+            'ad_copy', 'email_sms', 'review_static', 'review_landing', 'review_video', 'competitor_video'}
 NOUR, KARIM, OMAR = 'نور، 27 سنة: عندها قطتين', 'كريم، 38 سنة: مدخن', 'عمر، 24 سنة: طالب'
 
 

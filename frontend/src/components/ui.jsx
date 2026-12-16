@@ -185,7 +185,7 @@ export function FormField({ field, value, onChange, suggestion, busy, onAssist, 
       ) : field.type === 'file' ? (
         <input
           type="file"
-          accept={field.name === 'video' ? 'video/*' : 'image/*'}
+          accept={field.name.endsWith('video') ? 'video/*' : 'image/*'}
           onChange={(e) => onChange(field.name, e.target.files?.[0] ?? null)}
           className="input file:me-3 file:rounded-lg file:border-0 file:bg-brand-500
                      file:px-3 file:py-1.5 file:text-white file:text-xs file:cursor-pointer"

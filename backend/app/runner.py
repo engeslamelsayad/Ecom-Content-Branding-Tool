@@ -24,6 +24,8 @@ from . import llm, media, prompting
 from .db import SessionLocal
 from .models import Brand, Product, Run, RunRevision, RunWorkflow, UsageEvent
 from .config import settings
+from .integrations import provider_key
+from .media_providers import OpenAIProvider
 from .modules import Module, get_module
 from .skill_engine import registry
 
@@ -72,11 +74,15 @@ broker = Broker()
 # ---------------------------------------------------------------------------
 # Asset preparation for the review modules
 # ---------------------------------------------------------------------------
-async def _prepare_assets(module: Module, inputs: dict, brand_id: str,
-                          stream: RunStream) -> tuple[list[media.PreparedImage], str]:
+async def _prepare_assets(module: Module, inputs: dict, brand_id: str, stream: RunStream,
+                          run_id: str = "", user_id: str | None = None
+                          ) -> tuple[list[media.PreparedImage], str]:
     """Returns the images to attach plus any extra text context."""
     if module.kind != "review":
         return [], ""
+
+    if module.key == "competitor_video":
+        return await _prepare_teardown(inputs, brand_id, stream, run_id, user_id)
 
     if module.key == "review_static":
         path = inputs.get("_image_path")
@@ -113,6 +119,87 @@ async def _prepare_assets(module: Module, inputs: dict, brand_id: str,
         return images, extra
 
     return [], ""
+
+
+TEARDOWN_FRAMES = 20     # the competitor video: hook, every shot, the end card
+COMPARISON_FRAMES = 10   # our own video, when supplied for the gap analysis
+
+
+async def _prepare_teardown(inputs: dict, brand_id: str, stream: RunStream, run_id: str,
+                            user_id: str | None) -> tuple[list[media.PreparedImage], str]:
+    """Measure each video, sample it by shot, and get what is said in it."""
+    if not inputs.get("_video_path"):
+        raise ValueError("لازم ترفع فيديو المنافس.")
+    images: list[media.PreparedImage] = []
+    blocks: list[str] = []
+    for source, key, limit, supplied, name in (
+        ("COMPETITOR", "_video_path", TEARDOWN_FRAMES, inputs.get("transcript"), "فيديو المنافس"),
+        ("OUR VIDEO", "_own_video_path", COMPARISON_FRAMES, None, "فيديو عندنا"),
+    ):
+        if not inputs.get(key):
+            continue
+        video = media.Path(inputs[key])
+        stream.publish({"type": "status", "text": f"بقيس القطعات والإيقاع والصوت في {name}…"})
+        profile = await asyncio.to_thread(media.probe_video, video)
+        frames = await asyncio.to_thread(media.extract_frames, video, None,
+                                         media.teardown_timestamps(profile, limit))
+        images += media.frames_to_images(frames, source)
+        block = media.describe_profile(profile, f"{source} VIDEO" if source == "COMPETITOR" else source)
+        block += "- Frames supplied at: " + ", ".join(f"{ts:.1f}s" for ts, _ in frames) + "\n"
+        block += await _spoken_track(video, profile, supplied, name, brand_id, stream, run_id, user_id)
+        blocks.append(block)
+    return images, "\n".join(blocks)
+
+
+async def _spoken_track(video: media.Path, profile: media.VideoProfile, supplied: str | None,
+                        name: str, brand_id: str, stream: RunStream, run_id: str,
+                        user_id: str | None) -> str:
+    """What is said, with timestamps where possible. Never blocks the teardown."""
+    if supplied and supplied.strip():
+        return f"\n### What is said (supplied by the operator)\n{supplied.strip()}\n"
+    if not profile.has_audio:
+        return "\n### What is said\nThe file has no audio track.\n"
+    unknown = ("\n### What is said\nNOT transcribed{why}: the spoken track is UNKNOWN. Say so, and "
+               "do not guess at a voiceover, music or spoken hook.\n")
+    # Saved beside the upload, so a resumed or repeated run never pays for it twice.
+    cached = video.with_name(f"{video.stem}_transcript.json")
+    if cached.is_file():
+        transcript = json.loads(cached.read_text(encoding="utf-8"))
+    else:
+        async with SessionLocal() as db:
+            key = await provider_key(db, "openai")
+        if not key:
+            stream.publish({"type": "status", "text": f"مفيش مفتاح OpenAI متوصّل، فالكلام في {name} مش "
+                                                      "هيتفرّغ. لو عايز تحليل الكلام حطه يدوي."})
+            return unknown.format(why=" (no transcription service connected)")
+        stream.publish({"type": "status", "text": f"بفرّغ الكلام في {name} بالتوقيت…"})
+        try:
+            audio = await asyncio.to_thread(media.extract_audio, video)
+            if audio is None:
+                raise ValueError("تعذّر استخراج الصوت")
+            transcript, _ = await OpenAIProvider(key).transcribe_segments(audio)
+        except Exception as exc:  # optional enrichment: the teardown goes on without it
+            log.warning("transcription of %s failed: %s", video.name, exc)
+            stream.publish({"type": "status", "text": f"تفريغ الكلام في {name} فشل، والتحليل هيكمل من "
+                                                      "الصورة بس."})
+            return unknown.format(why=" (transcription failed)")
+        cached.write_text(json.dumps(transcript, ensure_ascii=False), encoding="utf-8")
+        async with SessionLocal() as db:
+            brand = await db.get(Brand, brand_id)
+            # Whisper bills by the minute; the provider returns no price, so none is invented.
+            db.add(UsageEvent(brand_id=brand_id, client_id=brand.client_id, user_id=user_id,
+                              operation="transcription", reference_id=run_id, provider="openai",
+                              model="whisper-1", cost_usd=None,
+                              units=round(profile.duration / 60, 2)))
+            await db.commit()
+    lines = [f"[{float(seg.get('start', 0)):.1f}-{float(seg.get('end', 0)):.1f}s] {str(seg.get('text', '')).strip()}"
+             for seg in transcript.get("segments") or [] if str(seg.get("text", "")).strip()]
+    if not lines:
+        return ("\n### What is said\nTranscribed, and no speech was found: the audio is music or "
+                "sound only.\n")
+    language = transcript.get("language") or "unknown"
+    return (f"\n### What is said (auto-transcribed, language: {language}; check names and numbers, "
+            "a transcription can mishear them)\n" + "\n".join(lines) + "\n")
 
 
 # ---------------------------------------------------------------------------
@@ -156,10 +243,12 @@ async def execute(run_id: str, model_override: str | None = None) -> None:
                 stream.publish({'type': 'text', 'text': prior})
             target_section = run.section_key or ""
             parent_id = run.parent_run_id
+            run_user = run.user_id
             run.status = "running"
             await db.commit()
 
-        images, extra_context = await _prepare_assets(module, inputs, brand.id, stream)
+        images, extra_context = await _prepare_assets(module, inputs, brand.id, stream,
+                                                      run_id, run_user)
         references = await _load_references(brand.id, inputs.get('_references') or [], stream)
 
         skill_text = registry.compose(module.skill, list(module.refs))

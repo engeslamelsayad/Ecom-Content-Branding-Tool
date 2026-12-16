@@ -12,7 +12,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import desc, func, select, or_
 
-from .. import exporters, runner
+from .. import exporters, patterns, runner
 from ..config import settings
 from ..deps import DbDep, UserDep, accessible_client_ids, get_brand
 from ..llm import PRICING
@@ -162,6 +162,8 @@ async def create_run(payload: RunIn, db: DbDep, user: UserDep):
     if any(k.startswith('_') for k in inputs):
         raise HTTPException(422, 'المدخلات الداخلية غير مسموحة.')
     allowed_fields = {f.name for f in module.fields} | {'image_asset_id', 'video_asset_id', 'references'}
+    if module.key == 'competitor_video':
+        allowed_fields.add('own_video_asset_id')
     if set(inputs) - allowed_fields:
         raise HTTPException(422, 'يوجد حقل غير معروف.')
     if payload.model and payload.model not in PRICING:
@@ -174,6 +176,7 @@ async def create_run(payload: RunIn, db: DbDep, user: UserDep):
     for field_name, key, expected in (
         ("image_asset_id", "_image_path", "image"),
         ("video_asset_id", "_video_path", "video"),
+        ("own_video_asset_id", "_own_video_path", "video"),
     ):
         if asset_id := inputs.pop(field_name, None):
             inputs[key] = await _resolve_asset(db, brand.id, asset_id, expected)
@@ -197,7 +200,7 @@ async def create_run(payload: RunIn, db: DbDep, user: UserDep):
         raise HTTPException(422, 'اختار منتج موجود في Brand Brain — الإرشادات بتتحفظ على المنتج نفسه.')
     if module.key == 'review_static' and not inputs.get('_image_path'):
         raise HTTPException(422, 'ارفع صورة الإعلان أولًا.')
-    if module.key == 'review_video' and not inputs.get('_video_path'):
+    if module.key in ('review_video', 'competitor_video') and not inputs.get('_video_path'):
         raise HTTPException(422, 'ارفع الفيديو أولًا.')
     if inputs.get('url'):
         from ..media import assert_public_url, UnsafeURL
@@ -257,6 +260,21 @@ async def regenerate_section(run_id: str, section_key: str, db: DbDep, user: Use
 
     runner.start(child.id, model)
     return {"id": child.id, "status": child.status}
+
+
+@router.get("/brands/{brand_id}/competitor-patterns")
+async def competitor_patterns(brand_id: str, db: DbDep, user: UserDep):
+    """What keeps recurring across this brand's competitor teardowns, counted in code."""
+    brand = await get_brand(db, user, brand_id)
+    rows = list(await db.scalars(select(Run).where(
+        Run.brand_id == brand.id, Run.module_key == 'competitor_video', Run.status == 'done',
+        Run.parent_run_id.is_(None)).order_by(desc(Run.created_at)).limit(200)))
+    approved = set(await db.scalars(select(RunWorkflow.run_id).where(
+        RunWorkflow.run_id.in_([r.id for r in rows]), RunWorkflow.status == 'approved')))
+    return patterns.pool([patterns.Teardown(
+        run_id=r.id, title=r.title, created_at=r.created_at.isoformat(), approved=r.id in approved,
+        competitor=str((r.inputs or {}).get('competitor') or '').strip() or 'منافس مش محدد',
+        scores=r.scores or {}) for r in rows])
 
 
 @router.get("/runs")

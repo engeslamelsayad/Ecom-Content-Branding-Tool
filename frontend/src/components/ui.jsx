@@ -162,7 +162,7 @@ export function FormField({ field, value, onChange, suggestion, busy, onAssist, 
                   className="ms-auto text-slate-600 hover:text-brand-300 transition disabled:opacity-40">
             {busy ? <Spinner className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
           </button>
-        ) : (
+        ) : field.default ? null : (
           <span className="ms-auto inline-flex items-center gap-1 text-[10px] text-slate-600"
                 title="بيانات انت بس اللي عندك — الأداة مش هتخترعها">
             <Lock className="w-3 h-3" /> بياناتك

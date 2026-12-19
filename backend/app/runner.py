@@ -121,7 +121,7 @@ async def _prepare_assets(module: Module, inputs: dict, brand_id: str, stream: R
     return [], ""
 
 
-TEARDOWN_FRAMES = 20     # the competitor video: hook, every shot, the end card
+TEARDOWN_FRAMES = 16     # the competitor video: hook, every shot, the end card
 COMPARISON_FRAMES = 10   # our own video, when supplied for the gap analysis
 
 

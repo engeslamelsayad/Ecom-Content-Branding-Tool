@@ -19,8 +19,8 @@ class Settings(BaseSettings):
 
     # --- Anthropic ---
     anthropic_api_key: str = ""
-    model_deep: str = "claude-opus-5"
-    model_fast: str = "claude-sonnet-5"
+    model_deep: str = "claude-opus-5-5"
+    model_fast: str = "claude-sonnet-5-5"
     # Server-side refusal fallback (recommended default for opus-5 code).
     # Disabled automatically at runtime if the account lacks the beta.
     enable_refusal_fallback: bool = True

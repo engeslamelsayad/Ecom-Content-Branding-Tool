@@ -15,7 +15,7 @@ from sqlalchemy import desc, func, select, or_
 from .. import exporters, patterns, runner
 from ..config import settings
 from ..deps import DbDep, UserDep, accessible_client_ids, get_brand
-from ..llm import PRICING
+from ..llm import PRICING, current, model_for
 from ..media import save_upload
 from ..models import Asset, Brand, Client, Run, RunWorkflow
 from ..modules import ALL_MODULES, MAX_CHOICES, MAX_REFERENCE_CHARS, MAX_REFERENCES, get_module
@@ -44,7 +44,7 @@ async def catalog(user: UserDep):
             for m in ALL_MODULES
         ],
         "models": [{"id": k, "input": v[0], "output": v[1]} for k, v in PRICING.items()],
-        "defaults": {"deep": settings.model_deep, "fast": settings.model_fast},
+        "defaults": {"deep": model_for("deep"), "fast": model_for("fast")},
         "skills": registry.available(),
     }
 
@@ -166,7 +166,7 @@ async def create_run(payload: RunIn, db: DbDep, user: UserDep):
         allowed_fields |= {'own_video_asset_id', 'audio_asset_id'}
     if set(inputs) - allowed_fields:
         raise HTTPException(422, 'يوجد حقل غير معروف.')
-    if payload.model and payload.model not in PRICING:
+    if payload.model and current(payload.model) not in PRICING:
         raise HTTPException(422, 'الموديل غير مدعوم.')
     await db.scalar(select(Client).where(Client.id == brand.client_id).with_for_update())
     active = await db.scalar(select(func.count()).select_from(Run).join(Brand).where(
@@ -233,7 +233,7 @@ async def regenerate_section(run_id: str, section_key: str, db: DbDep, user: Use
     if parent is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "التشغيلة غير موجودة")
     brand = await get_brand(db, user, parent.brand_id, need="editor")
-    if model and model not in PRICING:
+    if model and current(model) not in PRICING:
         raise HTTPException(422, 'الموديل غير مدعوم.')
     await db.scalar(select(Client).where(Client.id == brand.client_id).with_for_update())
     active = await db.scalar(select(func.count()).select_from(Run).join(Brand).where(

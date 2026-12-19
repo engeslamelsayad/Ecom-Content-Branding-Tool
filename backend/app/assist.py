@@ -24,8 +24,7 @@ import anthropic
 from pydantic import BaseModel, Field as PField
 
 from . import prompting
-from .config import settings
-from .llm import Usage, client
+from .llm import Usage, client, model_for
 from .modules import Module
 from .skill_engine import registry
 
@@ -136,11 +135,11 @@ async def suggest(module: Module, brand, names: list[str],
     ]))
 
     response = await client().messages.parse(
-        model=settings.model_fast,
+        model=model_for("fast"),
         max_tokens=4000,
         system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": task}],
-        output_config={"effort": "medium"},
+        output_config={"effort": "low"},
         output_format=SuggestionSet,
     )
 
@@ -158,7 +157,7 @@ async def suggest(module: Module, brand, names: list[str],
         out.append(item)
 
     usage = Usage(
-        model=settings.model_fast,
+        model=model_for("fast"),
         input_tokens=response.usage.input_tokens or 0,
         output_tokens=response.usage.output_tokens or 0,
         cache_read_tokens=response.usage.cache_read_input_tokens or 0,
@@ -242,7 +241,7 @@ async def bootstrap(brand_name: str, source_text: str,
     before any brand has been created.
     """
     response = await client().messages.parse(
-        model=settings.model_fast,
+        model=model_for("fast"),
         max_tokens=8000,
         system=[{"type": "text", "text": BOOTSTRAP_RULES, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": (
@@ -256,7 +255,7 @@ async def bootstrap(brand_name: str, source_text: str,
     )
 
     usage = Usage(
-        model=settings.model_fast,
+        model=model_for("fast"),
         input_tokens=response.usage.input_tokens or 0,
         output_tokens=response.usage.output_tokens or 0,
         cache_read_tokens=response.usage.cache_read_input_tokens or 0,

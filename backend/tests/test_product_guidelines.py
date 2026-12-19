@@ -11,7 +11,7 @@ def stream_text(text, seen=None):
         if seen is not None:
             seen.append(request)
         yield llm.Chunk('text', text)
-        yield llm.Chunk('usage', usage=llm.Usage(model='claude-opus-5', input_tokens=10, output_tokens=5))
+        yield llm.Chunk('usage', usage=llm.Usage(model='claude-opus-5-5', input_tokens=10, output_tokens=5))
     return generate
 
 

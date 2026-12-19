@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .db import SessionLocal, init_db
 from .routers import assist, auth, runs, tools, workspace, production as production_routes, workflow, catalog
-from . import production, runner
+from . import llm, production, runner
 from .deps import UserDep, require_owner
 from .security import ensure_seed_owner
 from .skill_engine import registry
@@ -74,7 +74,7 @@ async def health():
         "ok": True,
         "skills": registry.available(),
         "anthropic_key": bool(settings.anthropic_api_key),
-        "models": {"deep": settings.model_deep, "fast": settings.model_fast},
+        "models": {"deep": llm.model_for("deep"), "fast": llm.model_for("fast")},
     }
 
 

@@ -233,9 +233,9 @@ export default function ModuleRun({ module, brand, onBack, onBrainChanged, onStu
           <div>
             <label className="label">الموديل</label>
             <select className="input" value={model} onChange={(e) => setModel(e.target.value)}>
-              <option value="">تلقائي ({module.tier === 'fast' ? 'Sonnet' : 'Opus'})</option>
-              <option value="claude-opus-5">Opus 5 — أعمق</option>
-              <option value="claude-sonnet-5">Sonnet 5 — أسرع وأرخص</option>
+              <option value="">تلقائي ({module.tier === 'fast' ? 'Sonnet 5.5' : 'Opus 5.5'})</option>
+              <option value="claude-opus-5-5">Opus 5.5 — أعمق</option>
+              <option value="claude-sonnet-5-5">Sonnet 5.5 — أسرع وأرخص</option>
             </select>
           </div>
 

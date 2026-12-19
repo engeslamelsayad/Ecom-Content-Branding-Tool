@@ -12,7 +12,7 @@ import json
 import re
 from typing import Any
 
-from .modules import PRODUCT_GUIDELINES, Module
+from .modules import PRODUCT_GUIDELINES, Module, word_budget
 
 DIALECT_MAP = {
     "مصري": "Egyptian Arabic (Masri)",
@@ -36,9 +36,11 @@ full, with these adaptations:
    absent, say so explicitly in a short block titled `> ⚠️ افتراضات ومعلومات ناقصة`,
    state the assumption you are proceeding on, and carry on. Never silently
    fabricate a number, a competitor, a review or a result.
-3. **Produce the deliverable, whole.** No preamble, no "here is what I will
-   do", no offer to continue. Open directly with the output. Never truncate a
-   module or replace a section with a summary.
+3. **Produce the deliverable, short.** No preamble, no "here is what I will
+   do", no offer to continue. Open directly with the output. Every requested
+   section appears, each as short as it can be while still usable: the length
+   budget in the REQUEST is binding and overrides any call in the skill for
+   exhaustive detail. Never restate these inputs or explain a framework.
 4. **Markdown that survives export.** Real headings, real tables, real lists.
    No HTML. Keep tables narrow enough to read on a phone.
 5. **Arabic is the default.** Consumer-facing copy goes in the dialect named
@@ -47,9 +49,9 @@ full, with these adaptations:
    mix two dialects in one piece of copy.
 6. **Every claim earns its place.** Ground it in the supplied data, the
    framework's own logic, or a stated assumption. No filler, no platitudes.
-7. **Close with the bridge.** End every strategic deliverable with a short
-   `## الجسر التنفيذي` — how this converts into an ad angle, which objection it
-   kills, and the single next action.
+7. **Close with the bridge.** End every strategic deliverable with
+   `## الجسر التنفيذي` in at most three lines — how this converts into an ad
+   angle, which objection it kills, and the single next action.
 8. **Product guidelines are binding.** When the content is about a product with
    approved guidelines below, say its must-say points, never use anything on
    its must-not-say list, and prefer its recommended angles unless the request
@@ -228,7 +230,7 @@ def build_task(module: Module, inputs: dict[str, Any], section: str | None = Non
     if section:
         parts += [
             "## Section to produce now",
-            f"Produce **{section}** only, in full depth.",
+            f"Produce **{section}** only.",
             "Do not write any other module, and do not summarise the ones already written.",
             "Assume the reader has the earlier sections in front of them.",
             "",
@@ -263,6 +265,19 @@ def build_task(module: Module, inputs: dict[str, Any], section: str | None = Non
             f"## Language\nAll consumer-facing copy in **{DIALECT_MAP.get(dialect, dialect)}**. "
             "Analysis in Arabic, with English technical terms preserved.\n"
         )
+
+    words = word_budget(module)
+    scope = "this section" if section else "the whole deliverable"
+    parts += [
+        "## Length (binding)",
+        f"Keep {scope} under about {words} words, tables included. Short and sharp "
+        "beats complete and long: one line where a line is enough, tables instead of "
+        "paragraphs, no point made twice, no introduction and no closing summary. "
+        "Where the instructions ask for more than fits, keep the strongest items and "
+        "drop the rest; never cut a script or a piece of copy off mid-way. A closing "
+        "JSON block does not count toward the limit.",
+        "",
+    ]
 
     parts.append("Begin the deliverable now.")
     return "\n".join(parts)

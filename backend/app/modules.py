@@ -76,7 +76,9 @@ class Module:
     refs: tuple[str, ...] = ()
     command: str = ""
     tier: str = "deep"  # deep -> Opus, fast -> Sonnet
-    effort: str = "high"
+    # Thinking is billed as output, and effort is what drives it. Medium is
+    # enough for writing; the strategic deliverables ask for high.
+    effort: str = "medium"
     fields: tuple[Field, ...] = ()
     # Where the result is folded back into the Brand Brain.
     writes_core: str = ""
@@ -220,7 +222,7 @@ BRANDING_MODULES: list[Module] = [
         key="brand_report", tab=BRANDING, title="Brand Strategy Report", icon="file-text",
         subtitle="تقرير استراتيچي كامل يجمع كل مخرجات البراند", kind="report",
         skill=EY, refs=("assets/report-template.md",),
-        command="/report", effort="xhigh",
+        command="/report", effort="high",
         fields=(Field("audience", "التقرير موجّه لمين؟", "select",
                       options=("فريق داخلي", "عميل", "مستثمر", "وكالة تنفيذ")),),
     ),
@@ -231,8 +233,7 @@ BRANDING_MODULES: list[Module] = [
 # ---------------------------------------------------------------------------
 _ANGLES = """Produce a Creative & Content Angle Matrix, not a list of taglines.
 
-Deliver 12 distinct angles. For each one give, as a table row plus a short
-paragraph beneath it:
+Deliver 8 distinct angles, one table row each, no paragraphs beneath. Columns:
   - Angle name and the ONE big idea in a single sentence
   - Awareness stage it targets (1-5, Schwartz) and why that stage
   - Market sophistication level it assumes (1-5)
@@ -243,8 +244,8 @@ paragraph beneath it:
   - Priority score 1-10 with a one-line rationale
 
 Cover all five awareness stages; at least two angles must sit in competitive
-negative space (a claim nobody in the category is making). Close with a ranked
-testing order and say which three to shoot first."""
+negative space (a claim nobody in the category is making). Close with the three
+to shoot first, one line each."""
 
 PRODUCT_GUIDELINES = "product_guidelines"
 
@@ -281,7 +282,7 @@ Only claims backed by the supplied product data or the approved claims. Anything
 unproven goes under ⛔, or is marked «يحتاج إثبات قبل الذكر».
 
 ## 6. أفضل الزوايا المرشحة للكونتنت
-4 to 6 angles, ranked by expected impact. For each:
+4 angles, ranked by expected impact. For each:
 - the angle in one line
 - the awareness stage it addresses, by number and name (Schwartz:
   1 Problem Unaware, 2 Problem Aware, 3 Solution Aware, 4 Product Aware,
@@ -301,7 +302,8 @@ and energy, and visual don'ts.
 One primary CTA and one alternative.
 
 ## 9. Checklist قبل النشر
-A yes/no checklist a reviewer runs against the creator's final video.
+A yes/no checklist of at most eight items a reviewer runs against the creator's
+final video.
 
 Never invent a feature, ingredient, result, certification or statistic. If the
 brand has no established voice or positioning yet, say so in the assumptions
@@ -328,9 +330,9 @@ CONTENT_MODULES: list[Module] = [
     ),
     Module(
         key="angle_generator", tab=CONTENT, title="Angle Generator", icon="lightbulb",
-        subtitle="12 زاوية إعلانية مختلفة استراتيچيًا × مراحل الوعي الخمسة",
+        subtitle="8 زوايا إعلانية مختلفة استراتيچيًا × مراحل الوعي الخمسة",
         skill=CC, refs=("frameworks.md", "hooks.md", "creative-formats.md"),
-        effort="xhigh", instructions=_ANGLES,
+        instructions=_ANGLES,
         fields=(_product, _dialect, _avatar,
                 Field("platform", "المنصة", "select", options=("Meta", "TikTok", "Google", "كلهم")),
                 _notes),
@@ -386,12 +388,11 @@ in the direction:
 6. CTA: the offer and the link, with a real reason to act now.
 
 For each script give: avatar, awareness stage and archetype in one line; the
-table (visual and camera | spoken line + text on screen) with timings; a shot
-list; one line on what the creator should improvise; and the casting note (who
-can film it truthfully).
+table (visual and camera | spoken line + text on screen) with timings; and one
+line on casting and what the creator may improvise. No separate shot list: the
+table's visual column is the shot list.
 
-Close with a ranking: which script to shoot first and why, by expected
-conversion.""" + _CONVERSION_BAR),
+Close with one line: which script to shoot first and why.""" + _CONVERSION_BAR),
         fields=(_product, _dialect, _avatar,
                 Field("duration", "المدة", "select", options=("15s", "30s", "45s", "60s")),
                 Field("creator", "نوع الكرييتور", "text", placeholder="مثال: أم شابة 28 سنة"),
@@ -410,7 +411,7 @@ conversion.""" + _CONVERSION_BAR),
         key="landing_copy", tab=CONTENT, title="Landing Page Copy", icon="layout",
         subtitle="صفحة كاملة فوق وتحت الفولد بالتشيك ليست الكاملة",
         skill=CC, refs=("questioning-flows.md", "frameworks.md", "selling-elements.md", "power-elements.md"),
-        effort="xhigh", instructions=_CONVERSION_BAR.strip(),
+        instructions=_CONVERSION_BAR.strip(),
         fields=(_product, _dialect, _avatar,
                 Field("offer", "العرض والسعر والضمان", "textarea", required=True),
                 Field("proof", "الإثباتات المتاحة (ريفيوهات، أرقام، شهادات)", "textarea"), _notes),
@@ -461,22 +462,23 @@ each missing must-say point is a fix.
 Structure every review exactly like this:
 
 ## 1. الحكم السريع
-One paragraph: would this convert, and what is the single biggest leak.
+Two or three lines: would this convert, and what is the single biggest leak.
 
 ## 2. البطاقة (Scorecard)
 A table scoring each criterion 1-10 with a one-line justification, then a
 weighted total out of 100.
 
 ## 3. الأخطاء مرتّبة بالأولوية
-A numbered list, worst first. For each: what is wrong, why it costs
-conversions (name the MECLabs variable it damages -- M, V, I, F or A), and the
+At most five, worst first, two lines each: what is wrong and why it costs
+conversions (name the MECLabs variable it damages -- M, V, I, F or A), then the
 exact fix. Be specific; never write "improve the copy".
 
 ## 4. النسخة المصححة
-Rewrite the copy that matters, in the brand's dialect, ready to paste.
+Rewrite only the copy that matters (headline, hook, CTA, the weakest block), in
+the brand's dialect, ready to paste.
 
 ## 5. أول 3 تجارب
-The three highest-leverage A/B tests, with the metric each one moves.
+Three A/B tests, one line each, with the metric each one moves.
 
 End with a single JSON object in a ```json fence, and nothing after it:
 {"total": <0-100>, "criteria": {"<name>": <0-10>, ...}, "top_fixes": ["...", "..."]}
@@ -519,64 +521,53 @@ Analyse everything in the video, their words, claims, testimonials, people, musi
 footage included: any of them can be the reason it worked. Quote their lines exactly
 where it helps. The limit applies only to what we carry into our own version (section 8).
 
+Be brief: the operator reads this on a phone and acts on it. Tables and one-liners, no
+paragraphs of explanation, no point made twice.
+
 Structure the output exactly like this:
 
 ## 1. الخلاصة
-Why this video works, in one paragraph, and its winning formula in one line
+Why this video works, in two or three lines, and its winning formula in one line
 («الفورمولا: ...»), e.g. a named-pain hook on camera, then a demo, then price against
 the cost of the problem.
 
 ## 2. بطاقة الفيديو
-A two-column table: الصيغة (UGC / talking head / demo / skit / montage / ...), المدة
-والمقاس, عدد القطعات ومتوسط طول اللقطة (from the measured block), نوع الهوك, الزاوية,
-مرحلة الوعي (Schwartz), الأفاتار المستهدف, العرض, الـ CTA, اللغة واللهجة.
+A two-column table, one short value per row: الصيغة (UGC / talking head / demo / skit /
+montage / ...), المدة والمقاس, عدد القطعات ومتوسط طول اللقطة (from the measured block),
+نوع الهوك, الزاوية, مرحلة الوعي (Schwartz), الأفاتار المستهدف, العرض, الـ CTA, اللغة واللهجة.
 
-## 3. تفكيك أول 3 ثواني
-The visual hook, the spoken hook and the on-screen text hook separately, each with
-its timestamp; the hook category from the hooks reference; and exactly why it stops
-the scroll for this audience.
+## 3. أول 3 ثواني
+The visual hook, the spoken hook and the on-screen text hook, one line each with its
+timestamp, then one line on why it stops the scroll for this audience.
 
-## 4. الخط الزمني ثانية بثانية
-A table: التوقيت | اللي بيظهر | اللي بيتقال | النص على الشاشة | الصوت | الوظيفة البيعية
-(hook / problem / agitation / mechanism / proof / objection / offer / CTA) | المحفّز
-النفسي (the Cialdini principle or power element at work). One row per beat, aligned
-to the measured cuts, the transcript timestamps and the audio map.
+## 4. الخط الزمني
+A table: التوقيت | اللي بيظهر وبيتقال | الصوت | الوظيفة البيعية (hook / problem / agitation /
+mechanism / proof / objection / offer / CTA) | المحفّز النفسي. One row per beat, at most
+eight rows: merge shots that do the same job. Align to the measured cuts, the transcript
+timestamps and the audio map.
 
 ## 5. تشريح المحتوى
-Each part below with timestamps, and for each: what it is, and why it works on this
-audience.
-### الكلام والصياغة
-Their key lines quoted word for word from the transcript: word choice, dialect, sentence
-length and rhythm, power words, repetition, questions, the line that turns the video.
-### الوعد والادعاءات
-Every promise and claim, its type (result, speed, ease, mechanism, comparison,
-guarantee, scarcity), how they make it believable, and the proof shown for it.
-### الإثبات والشهادات
-Reviews, numbers, before and after, demonstrations, who vouches for it and why they
-are believed.
-### الشخصيات والأداء
-Who is on camera (customer, expert, relatable peer, presenter, the founder), how they
-look and where, their energy, delivery and eye contact, and why this audience trusts them.
-### الصوت والموسيقى
-From the audio map and the transcript: music-only stretches, when the voice comes in,
-lifts and drops and whether they land on cuts, silence used for effect, and what the
-sound adds. Only what the map and the operator's notes support.
-### التصوير واللقطات
-Shot types (close-up, POV, hands, product in use, split screen, before and after),
-framing, location, light, how visible the product is, and the on-screen text style.
+One or two lines each, with timestamps:
+- **الكلام والصياغة**: the one to three lines that carry the video, quoted word for word
+  from the transcript, and what makes them work (word choice, dialect, rhythm).
+- **الوعد والادعاءات**: the main promise and claims, and how they make them believable.
+- **الإثبات والشهادات**: what proves it and why it is believed.
+- **الشخصيات والأداء**: who is on camera and why this audience trusts them.
+- **الصوت والموسيقى**: music-only stretches, when the voice comes in, lifts that land on
+  cuts. Only what the audio map and the operator's notes support.
+- **التصوير واللقطات**: the shot types and on-screen text style that matter.
 
 ## 6. عناصر النجاح
-Ranked, strongest first. For each component: what it is, the timestamp that proves
-it, the persuasion principle behind it, its strength 1-10, and whether it transfers:
-«ينفع ينتقل» (a principle any brand can use), «ينتقل بتعديل», or «خاص بيهم» (rests on
-their brand, budget, celebrity or product, so copying it would not work).
+A table, strongest first, at most seven rows: العنصر | التوقيت | ليه شغال (the persuasion
+principle, one line) | القوة 1-10 | ينتقل؟ — «ينفع ينتقل» (a principle any brand can use),
+«ينتقل بتعديل», or «خاص بيهم» (rests on their brand, budget, celebrity or product).
 
 ## 7. نقاط الضعف والفرص
-Where the video leaks attention or trust, and the openings it leaves that the
-operator's brand can win on, using the Brand Brain.
+At most three bullets: where it leaks attention or trust, and the opening it leaves that
+the operator's brand can win on, using the Brand Brain.
 
 ## 8. اللي هناخده
-A table: العنصر | ليه نجح عندهم | ناخده إزاي (المبدأ زي ما هو / نعدّله / نتجنّبه) | إزاي
+A table, at most five rows: العنصر | ناخده إزاي (المبدأ زي ما هو / نعدّله / نتجنّبه) | إزاي
 يتطبّق عندنا. Carry over the reason each element works, rebuilt as ours: our own lines,
 our own creators and footage, original or licensed music, and only claims our product
 can prove from the Brand Brain. A claim of theirs we cannot prove does not carry over,
@@ -584,37 +575,32 @@ whatever it did for them. Never paste their lines into our script, present their
 testimonials or results as ours, or reuse their footage, music, logo or name.
 
 ## 9. نسختنا
-Using the winning structure, write two complete scripts for the operator's product
-(the chosen product, else the Brain's lead product), in the brand dialect, each as a
-table: التوقيت | المشهد | الكلام | النص على الشاشة | الصوت. Give each a different angle
-and, if avatars are chosen, aim each at one of them. Then five alternative hooks for the
-stronger script. The scripts are held to the selling standard: the objection named and
-answered, the mechanism shown on camera, real proof only (Brain reviews,
-demonstrations), price framed against the cost of the problem, and a CTA with a real
-reason to act now. The product's approved guidelines bind them: nothing from its
-must-not-say list.
+One complete script for the operator's product (the chosen product, else the Brain's
+lead product), in the brand dialect, built on the winning structure, as a table:
+التوقيت | المشهد | الكلام | النص على الشاشة | الصوت. If avatars are chosen, aim it at the
+first. Then three alternative hooks, one line each, and three lines of shoot notes: who
+can say it truthfully, the must-have shots, the sound. The script is held to the selling
+standard: the objection named and answered, the mechanism shown on camera, real proof
+only (Brain reviews, demonstrations), price framed against the cost of the problem, and
+a CTA with a real reason to act now. The product's approved guidelines bind it: nothing
+from its must-not-say list.
 
-## 10. بريف التصوير
-Shot list, creator casting (who can say this truthfully), location and props, the
-b-roll needed, the sound (music mood and where it sits under the voice), and the
-on-screen text style.
-
-## 11. خطة الاختبار
-What to test first and against what, the metric each test moves (3-second view rate
-or hook rate, hold rate to 50%, CTR, CVR), and the kill rule for a losing variant.
+## 10. خطة الاختبار
+Three lines: what to test first and against what, the metric it moves (3-second view
+rate or hook rate, hold rate to 50%, CTR, CVR), and the kill rule for a losing variant.
 
 If OUR VIDEO frames were supplied, add this section right before section 8:
 ## مقارنة بفيديو عندنا
-A table comparing both videos on hook, pace (cuts and shot length, from the measured
-blocks), sound, wording, structure, proof, offer and CTA, then the three gaps that cost
-us the most, each with its fix.
+A short table comparing both videos on hook, pace (cuts and shot length, from the
+measured blocks), sound, wording, proof, offer and CTA, then the three gaps that cost us
+the most, one line each with its fix.
 
 End with a single JSON object in a ```json fence, and nothing after it:
 {{"total": <0-100, how strong the competitor video is>,
  "criteria": {{"الهوك": <0-10>, "الإيقاع": <0-10>, "البنية": <0-10>, "الإثبات": <0-10>,
               "العرض": <0-10>, "الـ CTA": <0-10>, "ملاءمة المنصة": <0-10>}},
  "formula": "<the winning formula in one line>",
- "components": [{{"name": "<short name>", "category": "<one category from the list below>",
+ "components": [{{"name": "<short name, one per row of section 6>", "category": "<one category from the list below>",
                  "timestamp": "<e.g. 0.0-1.5s>", "why": "<the principle, one line>",
                  "strength": <1-10>, "transferable": "<{" | ".join(TRANSFER)}>"}}],
  "top_fixes": ["<the three things to take first>"]}}
@@ -626,7 +612,6 @@ REVIEW_MODULES: list[Module] = [
         key="review_static", tab=CONTENT, title="Static Ad Review", icon="image",
         subtitle="ارفع الإعلان → سكور + أخطاء مرتّبة + نسخة مصححة", kind="review",
         skill=CC, refs=("creative-formats.md", "selling-elements.md", "hooks.md", "power-elements.md"),
-        effort="xhigh",
         instructions=(
             "You are auditing a static ad creative. Judge it on: thumb-stop power in "
             "the first instant, hook clarity, value proposition legibility, single "
@@ -644,7 +629,6 @@ REVIEW_MODULES: list[Module] = [
         key="review_landing", tab=CONTENT, title="Landing Page Review", icon="globe",
         subtitle="حط الرابط → لقطة كاملة + تشخيص MECLabs قسم بقسم", kind="review",
         skill=CC, refs=("questioning-flows.md", "frameworks.md", "selling-elements.md", "power-elements.md"),
-        effort="xhigh",
         instructions=(
             "You are auditing a live landing page. You receive a full-page screenshot "
             "and the extracted page copy. Walk it section by section, above the fold "
@@ -661,7 +645,6 @@ REVIEW_MODULES: list[Module] = [
         key="review_video", tab=CONTENT, title="Video Ad Review", icon="video",
         subtitle="ارفع الفيديو → تحليل الهوك والإيقاع والبنية فريم بفريم", kind="review",
         skill=CC, refs=("hooks.md", "creative-formats.md", "frameworks.md", "selling-elements.md"),
-        effort="xhigh",
         instructions=(
             "You are auditing a video ad. You receive frames sampled from it -- densely "
             "across the first three seconds, then at intervals -- each labelled with its "
@@ -686,7 +669,6 @@ REVIEW_MODULES: list[Module] = [
         kind="review",
         skill=CC, refs=("hooks.md", "creative-formats.md", "frameworks.md", "selling-elements.md",
                         "power-elements.md"),
-        effort="xhigh",
         instructions=_TEARDOWN,
         fields=(Field("video", "فيديو المنافس", "file", required=True,
                       help="نزّله من مكتبة إعلانات Meta أو TikTok Creative Center وارفعه هنا"),
@@ -745,7 +727,7 @@ MARKETING_MODULES: list[Module] = [
         key="full_plan", tab=MARKETING, title="Full Marketing Plan", icon="book-open",
         subtitle="الخطة الاستراتيچية الكاملة — 13 موديول بالتسلسل",
         skill=MP, refs=("frameworks-guide.md", "kpi-benchmarks.md"), command="/buildplan",
-        effort="xhigh", sections=PLAN_SECTIONS, writes_core="plan",
+        effort="high", sections=PLAN_SECTIONS, writes_core="plan",
         fields=(_dialect,
                 Field("objective", "الهدف الأساسي من الخطة", "textarea", required=True),
                 Field("budget", "الميزانية الشهرية المتاحة للإعلانات", "text"),
@@ -755,7 +737,7 @@ MARKETING_MODULES: list[Module] = [
     Module(
         key="stpd", tab=MARKETING, title="STPD Study", icon="crosshair",
         subtitle="Segmentation · Targeting · Positioning · Differentiation",
-        skill=MP, refs=("frameworks-guide.md", "kpi-benchmarks.md"), effort="xhigh",
+        skill=MP, refs=("frameworks-guide.md", "kpi-benchmarks.md"), effort="high",
         writes_core="stpd",
         instructions=("Deliver Module 7 — STPD Study in full, exactly to the skill's "
                       "spec: minimum 3 segmentation cohorts as a table, 2 fully built "
@@ -791,7 +773,7 @@ MARKETING_MODULES: list[Module] = [
     Module(
         key="media_plan", tab=MARKETING, title="Media Plan", icon="pie-chart",
         subtitle="توزيع القمع + اقتصاديات الوحدة + 3 مستويات ميزانية",
-        skill=MP, refs=("frameworks-guide.md", "kpi-benchmarks.md"), effort="xhigh",
+        skill=MP, refs=("frameworks-guide.md", "kpi-benchmarks.md"), effort="high",
         instructions=("Deliver Module 12 — Media Plan in full. Where the user supplied "
                       "unit economics, use those exact figures and do not re-derive them."),
         fields=(Field("budget", "الميزانية الشهرية", "text", required=True),
@@ -802,7 +784,7 @@ MARKETING_MODULES: list[Module] = [
     Module(
         key="action_plan_90", tab=MARKETING, title="90-Day Action Plan", icon="calendar",
         subtitle="خطة أسبوع بأسبوع + معمارية الاستهداف + 10 فورمات للاختبار",
-        skill=MP, refs=("frameworks-guide.md", "kpi-benchmarks.md"), effort="xhigh",
+        skill=MP, refs=("frameworks-guide.md", "kpi-benchmarks.md"), effort="high",
         instructions="Deliver Module 13 — 90-Day Action Plan in full, including the 10 creative formats.",
         fields=(_dialect, Field("budget", "الميزانية الشهرية", "text"),
                 Field("team", "الفريق المتاح", "text", placeholder="مصمم، ميديا باير، كرييتور"),
@@ -819,6 +801,25 @@ ALL_MODULES: list[Module] = (
     BRANDING_MODULES + CONTENT_MODULES + REVIEW_MODULES + MARKETING_MODULES
 )
 MODULES_BY_KEY: dict[str, Module] = {m.key: m for m in ALL_MODULES}
+
+# Rough ceiling, in words, on each deliverable (on each section, for the
+# sectioned plan). Output and thinking are most of what a run costs, and the
+# skills on their own write long; the operator wants something to act on.
+WORD_BUDGET: dict[str, int] = {
+    "hooks": 450, "voiceover": 350, "ad_script": 500, "ad_copy": 500,
+    "aov_architect": 600, "email_sms": 700, "unit_economics": 600,
+    "ugc_script": 1000, "landing_copy": 1000, "angle_generator": 900,
+    "product_guidelines": 900, "voc_mining": 800,
+    "review_static": 800, "review_landing": 900, "review_video": 900,
+    "competitor_video": 1500,
+    "full_plan": 700, "brand_report": 2500,
+}
+_TAB_BUDGET = {CONTENT: 800}
+DEFAULT_BUDGET = 1200
+
+
+def word_budget(module: Module) -> int:
+    return WORD_BUDGET.get(module.key) or _TAB_BUDGET.get(module.tab) or DEFAULT_BUDGET
 
 
 def get_module(key: str) -> Module:

@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from .. import runner
 from ..config import settings
 from ..deps import DbDep, UserDep, get_brand
-from ..llm import PRICING
+from ..llm import PRICING, current
 from ..models import (Brand, Campaign, Client, CoreRevision, Product, Run, RunComment,
                       RunRevision, RunWorkflow)
 from ..modules import get_module
@@ -103,7 +103,7 @@ async def revise_output(run_id: str, body: ReviseIn, db: DbDep, user: UserDep):
     record = await flow(db, run)
     if record.version != body.version:
         raise HTTPException(409, 'اتعدّل المخرج من مستخدم آخر. أعد فتحه قبل التعديل.')
-    if body.model and body.model not in PRICING:
+    if body.model and current(body.model) not in PRICING:
         raise HTTPException(422, 'الموديل غير مدعوم.')
     brand = await db.get(Brand, run.brand_id)
     await db.scalar(select(Client).where(Client.id == brand.client_id).with_for_update())

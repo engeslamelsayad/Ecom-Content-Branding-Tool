@@ -12,7 +12,7 @@ from app.models import Brand, Run, RunRevision, UsageEvent
 
 async def fake_stream(request):
     yield llm.Chunk('text', request.task.split('## Section to produce now')[-1][:150])
-    yield llm.Chunk('usage', usage=llm.Usage(model='claude-sonnet-5', input_tokens=10, output_tokens=5))
+    yield llm.Chunk('usage', usage=llm.Usage(model='claude-sonnet-5-5', input_tokens=10, output_tokens=5))
 
 
 async def test_loss_making_calculator_and_arabic_export(env):

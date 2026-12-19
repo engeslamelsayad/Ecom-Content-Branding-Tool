@@ -18,7 +18,7 @@ from ..deps import DbDep, UserDep, accessible_client_ids, get_brand
 from ..llm import PRICING, current, model_for
 from ..media import save_upload
 from ..models import Asset, Brand, Client, Run, RunWorkflow
-from ..modules import ALL_MODULES, MAX_CHOICES, MAX_REFERENCE_CHARS, MAX_REFERENCES, get_module
+from ..modules import ALL_MODULES, LENGTHS, MAX_CHOICES, MAX_REFERENCE_CHARS, MAX_REFERENCES, get_module
 from ..skill_engine import registry
 
 router = APIRouter(prefix="/api", tags=["runs"])
@@ -194,6 +194,8 @@ async def create_run(payload: RunIn, db: DbDep, user: UserDep):
     if missing:
         raise HTTPException(422,
                             "حقول مطلوبة ناقصة: " + "، ".join(missing))
+    if inputs.get('length') and inputs['length'] not in LENGTHS:
+        raise HTTPException(422, 'حجم المخرج غير معروف.')
     if isinstance(inputs.get('product'), str):
         # Normalised once, so creation and approval compare the same string.
         inputs['product'] = inputs['product'].strip()

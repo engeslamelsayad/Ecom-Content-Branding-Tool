@@ -79,3 +79,47 @@ async def test_catalog_offers_only_the_latest_models_and_accepts_old_ids(env):
     bad = await api.post('/api/runs', json={
         'brand_id': env['brand'], 'module_key': 'hooks', 'model': 'gpt-x', 'inputs': {}})
     assert bad.status_code == 422
+
+
+# --- The operator's output-length choice ------------------------------------
+def test_every_module_offers_a_length_choice_defaulting_to_short():
+    for module in ALL_MODULES:
+        field = module.fields[-1]
+        assert field.name == 'length' and field.default == 'مختصر', module.key
+        assert field.options == ('مختصر', 'متوسط', 'مفصّل') and field.assist == 'none'
+
+
+def test_longer_choices_widen_the_budget_and_the_counts():
+    hooks = get_module('hooks')
+    short = prompting.build_task(hooks, {'product': 'ERASE', 'length': 'مختصر'})
+    assert short == prompting.build_task(hooks, {'product': 'ERASE'})     # short is the default
+    assert 'under about 450 words' in short and 'you may go up to' not in short
+    assert '**length**' not in short
+
+    medium = prompting.build_task(hooks, {'product': 'ERASE', 'length': 'متوسط'})
+    assert 'under about 800 words' in medium and 'up to one and a half times' in medium
+
+    detailed = prompting.build_task(hooks, {'product': 'ERASE', 'length': 'مفصّل'})
+    assert 'under about 1350 words' in detailed and 'up to double that count' in detailed
+    # An unknown value never widens anything.
+    assert 'under about 450 words' in prompting.build_task(hooks, {'length': 'huge'})
+
+
+async def test_the_assistant_never_proposes_a_length():
+    from app import assist
+    suggestions, usage = await assist.suggest(get_module('hooks'), None, ['length'])
+    assert suggestions == [] and usage.output_tokens == 0
+
+
+async def test_the_api_accepts_the_choices_and_refuses_anything_else(env):
+    api = env['api']
+    ok = await api.post('/api/runs', json={
+        'brand_id': env['brand'], 'module_key': 'hooks', 'inputs': {'product': 'ERASE', 'length': 'مفصّل'}})
+    assert ok.status_code == 201, ok.text
+    from app.db import SessionLocal
+    from app.models import Run
+    async with SessionLocal() as db:
+        assert (await db.get(Run, ok.json()['id'])).inputs['length'] == 'مفصّل'
+    bad = await api.post('/api/runs', json={
+        'brand_id': env['brand'], 'module_key': 'hooks', 'inputs': {'length': 'huge'}})
+    assert bad.status_code == 422

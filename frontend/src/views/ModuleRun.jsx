@@ -15,7 +15,9 @@ export default function ModuleRun({ module, brand, onBack, onBrainChanged, onStu
     let stored = {}
     try { stored = JSON.parse(sessionStorage.getItem(draftKey) || '{}') } catch { /* invalid draft */ }
     const allowed = new Set(module.fields.map(f => f.name))
-    return Object.fromEntries(Object.entries({ ...stored, ...initialInputs }).filter(([key]) => allowed.has(key)))
+    // Preselected values (the output length) unless a draft or a campaign set one.
+    const defaults = Object.fromEntries(module.fields.filter(f => f.default).map(f => [f.name, f.default]))
+    return Object.fromEntries(Object.entries({ ...defaults, ...stored, ...initialInputs }).filter(([key]) => allowed.has(key)))
   })
   const [model, setModel] = useState('')
   // Approved library outputs to build on. Seeded by a campaign; anything no

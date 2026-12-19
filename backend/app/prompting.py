@@ -12,7 +12,7 @@ import json
 import re
 from typing import Any
 
-from .modules import PRODUCT_GUIDELINES, Module, word_budget
+from .modules import DEFAULT_LENGTH, PRODUCT_GUIDELINES, Module, length_choice, word_budget
 
 DIALECT_MAP = {
     "مصري": "Egyptian Arabic (Masri)",
@@ -242,7 +242,8 @@ def build_task(module: Module, inputs: dict[str, Any], section: str | None = Non
             return "، ".join(str(v).strip() for v in value if str(v).strip())
         return _clean(value)
 
-    supplied = {k: shown(v) for k, v in inputs.items() if shown(v) and k not in ("image", "video")}
+    supplied = {k: shown(v) for k, v in inputs.items()
+                if shown(v) and k not in ("image", "video", "length")}
     if supplied:
         parts.append("## Answers supplied for this run")
         for key in sorted(supplied):
@@ -266,7 +267,8 @@ def build_task(module: Module, inputs: dict[str, Any], section: str | None = Non
             "Analysis in Arabic, with English technical terms preserved.\n"
         )
 
-    words = word_budget(module)
+    length = length_choice(inputs.get("length"))
+    words = word_budget(module, length)
     scope = "this section" if section else "the whole deliverable"
     parts += [
         "## Length (binding)",
@@ -276,8 +278,15 @@ def build_task(module: Module, inputs: dict[str, Any], section: str | None = Non
         "Where the instructions ask for more than fits, keep the strongest items and "
         "drop the rest; never cut a script or a piece of copy off mid-way. A closing "
         "JSON block does not count toward the limit.",
-        "",
     ]
+    if length != DEFAULT_LENGTH:
+        grow = "one and a half times" if length == "متوسط" else "double"
+        parts.append(
+            f"The operator asked for a {'medium' if length == 'متوسط' else 'detailed'} "
+            f"output: where the instructions above cap a count (rows, items, angles, "
+            f"hooks, scripts, fixes), you may go up to {grow} that count, and give the "
+            "reasoning behind each point where it helps the operator act on it.")
+    parts.append("")
 
     parts.append("Begin the deliverable now.")
     return "\n".join(parts)

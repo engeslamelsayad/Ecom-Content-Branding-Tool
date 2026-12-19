@@ -107,7 +107,8 @@ def _field_brief(module: Module, names: list[str]) -> str:
 async def suggest(module: Module, brand, names: list[str],
                   current: dict | None = None) -> tuple[list[Suggestion], Usage]:
     """Propose values for the named fields of one module."""
-    assistable = [f.name for f in module.fields if f.name in names]
+    # The output length is a choice about this run, not a fact to propose.
+    assistable = [f.name for f in module.fields if f.name in names and f.name != "length"]
     if not assistable:
         return [], Usage()
 

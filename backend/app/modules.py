@@ -6,7 +6,7 @@ adding an entry here -- the strategy lives in the Markdown, not in this file.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 BRANDING, CONTENT, MARKETING = "branding", "content", "marketing"
 
@@ -24,6 +24,7 @@ class Field:
     placeholder: str = ""
     options: tuple[str, ...] = ()
     help: str = ""
+    default: str = ""  # preselected in the form
 
     @property
     def assist(self) -> str:
@@ -56,6 +57,8 @@ ASSIST_POLICY: dict[str, str] = {
     # What a competitor's ad achieved is observed, never inferred: a guessed
     # view count would make the teardown explain a success that never happened.
     "evidence": "none",
+    # How long the output should be is the operator's call, per run.
+    "length": "none",
     # Already in the Brand Brain.
     "product": "extract", "dialect": "extract", "markets": "extract",
     "offer": "extract", "catalog": "extract", "portfolio": "extract", "avatar": "extract",
@@ -797,6 +800,25 @@ MARKETING_MODULES: list[Module] = [
     ),
 ]
 
+# Output length is the operator's choice on every module. Short is the
+# default because output and thinking are most of what a run costs; the other
+# two widen the word budget and let the capped counts grow.
+LENGTHS: dict[str, float] = {"مختصر": 1.0, "متوسط": 1.75, "مفصّل": 3.0}
+DEFAULT_LENGTH = "مختصر"
+LENGTH_FIELD = Field(
+    "length", "حجم المخرج", "select", options=tuple(LENGTHS), default=DEFAULT_LENGTH,
+    help="مختصر أسرع وأرخص. متوسط حوالي ضعف الحجم، ومفصّل حوالي 3 أضعاف وبيكلّف أكتر بنفس النسبة")
+
+
+def _with_length(modules: list[Module]) -> list[Module]:
+    return [replace(m, fields=(*m.fields, LENGTH_FIELD)) for m in modules]
+
+
+BRANDING_MODULES = _with_length(BRANDING_MODULES)
+CONTENT_MODULES = _with_length(CONTENT_MODULES)
+REVIEW_MODULES = _with_length(REVIEW_MODULES)
+MARKETING_MODULES = _with_length(MARKETING_MODULES)
+
 ALL_MODULES: list[Module] = (
     BRANDING_MODULES + CONTENT_MODULES + REVIEW_MODULES + MARKETING_MODULES
 )
@@ -818,8 +840,13 @@ _TAB_BUDGET = {CONTENT: 800}
 DEFAULT_BUDGET = 1200
 
 
-def word_budget(module: Module) -> int:
-    return WORD_BUDGET.get(module.key) or _TAB_BUDGET.get(module.tab) or DEFAULT_BUDGET
+def length_choice(value: object) -> str:
+    return value if isinstance(value, str) and value in LENGTHS else DEFAULT_LENGTH
+
+
+def word_budget(module: Module, length: str = DEFAULT_LENGTH) -> int:
+    base = WORD_BUDGET.get(module.key) or _TAB_BUDGET.get(module.tab) or DEFAULT_BUDGET
+    return int(round(base * LENGTHS[length_choice(length)] / 50) * 50)
 
 
 def get_module(key: str) -> Module:
